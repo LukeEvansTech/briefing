@@ -406,6 +406,9 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
 ) -> str:
     began = time.monotonic()
     rows = candidates(db, anchor, day, rebuild)
+    if not rows and left:  # sorting failed: a sealed empty day would never be built again
+        EDITION.source(db, run_id, "candidates", None, f"{left} items wait to be sorted")
+        raise RuntimeError("nothing sorted")
     reps = collapse(rows)
     EDITION.source(db, run_id, "candidates", len(rows), None, time.monotonic() - began)
     picks: list[int] = []

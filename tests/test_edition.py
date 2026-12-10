@@ -362,3 +362,17 @@ def test_dry_run_writes_nothing(settings, db):
         db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL OR rank IS NOT NULL")["n"]
         == 0
     )
+
+
+def test_failed_sorting_leaves_the_day_unbuilt(settings, db):
+    s = settings()
+    sid = data.source(db)
+    data.items(db, sid, data.entries(3))
+    try:
+        edition.run(
+            db, s, mail=False, model=data.Model(answer), read=lambda _u: "", sort_model=data.Model("")
+        )
+    except RuntimeError:
+        pass
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
