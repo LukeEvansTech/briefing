@@ -17,7 +17,7 @@ from fieldkit.db import DB
 
 from . import feeds, models, reddit, sort
 from .config import Settings
-from .db import FETCH, FETCH_LOCK
+from .db import FETCH, FETCH_LOCK, write
 from .feeds import Entry, FeedError
 
 log = logging.getLogger(__name__)
@@ -93,8 +93,7 @@ def store(db: DB, source_id: int, entries: list[Entry], first: bool = False) -> 
             )
         chosen = kept
     added = 0
-    with db.tx() as c:
-        c.execute("BEGIN IMMEDIATE")  # so a delete cannot land between the check and the insert
+    with write(db) as c:  # so a delete cannot land between the check and the insert
         if not c.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone():
             return 0, REMOVED
         for e in chosen:

@@ -267,3 +267,25 @@ def test_a_bad_port_is_refused_and_never_breaks_the_page():
         pass
     else:
         raise AssertionError("a bad port was accepted")
+
+
+def test_an_add_that_loses_a_race_says_already_listed(db):
+    fields = sources.clean("rss", "One", "https://race.example/feed", "other", 5)
+
+    def check(_f):  # another add lands while this one reads the feed
+        sources.add(db, dict(fields))
+
+    try:
+        sources.add(db, fields, check)
+    except ValueError as e:
+        assert "already listed" in str(e)
+    else:
+        raise AssertionError("a second copy was accepted")
+
+
+def test_spend_adds_up(db):
+    from briefing.db import add_spend
+
+    add_spend(db, 1.25)
+    add_spend(db, 0.5)
+    assert db.get("model_spend", 0.0) == 1.75

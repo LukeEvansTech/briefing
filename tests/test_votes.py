@@ -114,3 +114,21 @@ def test_a_vote_begins_its_write_before_it_reads(db, monkeypatch):
     seen = statements(monkeypatch)
     votes.vote(db, a, 1, v)
     assert first_after_pragmas(seen) == "BEGIN IMMEDIATE"
+
+
+def test_deleting_a_source_begins_its_write_before_it_reads(db, monkeypatch):
+    from briefing import sources
+
+    sid, _ = setup(db)
+    seen = statements(monkeypatch)
+    sources.delete(db, sid, 1)
+    assert first_after_pragmas(seen) == "BEGIN IMMEDIATE"
+
+
+def test_changing_a_source_begins_its_write_before_it_reads(db, monkeypatch):
+    from briefing import sources
+
+    sid, _ = setup(db)
+    seen = statements(monkeypatch)
+    sources.change(db, sid, 1, {"title": "New"})
+    assert first_after_pragmas(seen) == "BEGIN IMMEDIATE"

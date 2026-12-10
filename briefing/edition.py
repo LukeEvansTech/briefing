@@ -450,7 +450,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     merged = merged_stories(reps, lead)
     stories = {merged.get(k, k) for k in (r["story"] or f"#{r['id']}" for r in reps)}
     counts = {"items": len(rows), "stories": len(stories), "picks": len(picks), "unsorted": left}
-    with db.tx() as c:
+    with store.write(db) as c:
         if rebuild:
             c.execute(
                 "UPDATE items SET day = NULL, pick = 0, lead = 0, rank = NULL, why = NULL,"

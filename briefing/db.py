@@ -168,5 +168,13 @@ def topic_scores(db: DB) -> dict[str, float]:
 
 
 def add_spend(db: DB, cost: float) -> None:
-    if cost:
-        db.put("model_spend", float(db.get("model_spend", 0.0)) + cost)
+    if not cost:
+        return
+    with write(db) as c:  # two runs adding at once must not lose one's cost
+        row = c.execute("SELECT value FROM kv WHERE key = 'model_spend'").fetchone()
+        total = float(json.loads(row["value"])) + cost if row else cost
+        c.execute(
+            "INSERT INTO kv (key, value) VALUES ('model_spend', ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (json.dumps(total),),
+        )

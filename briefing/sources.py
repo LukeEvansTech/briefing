@@ -7,6 +7,7 @@ out of date changes nothing. Only fields that differ from what is stored are wri
 from __future__ import annotations
 
 import json
+import sqlite3
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
@@ -72,21 +73,24 @@ def add(db: DB, fields: dict[str, Any], check: Callable[[dict], Any] | None = No
         raise ValueError("That source is already listed.")
     if check is not None:
         check(fields)
-    return db.run(
-        "INSERT INTO sources (kind, title, url, section, limit_n) VALUES (?, ?, ?, ?, ?)",
-        fields["kind"],
-        fields["title"],
-        fields["url"],
-        fields["section"],
-        fields["limit_n"],
-    )
+    try:  # the unique address decides: another add may have landed while this one was read
+        return db.run(
+            "INSERT INTO sources (kind, title, url, section, limit_n) VALUES (?, ?, ?, ?, ?)",
+            fields["kind"],
+            fields["title"],
+            fields["url"],
+            fields["section"],
+            fields["limit_n"],
+        )
+    except sqlite3.IntegrityError:
+        raise ValueError("That source is already listed.") from None
 
 
 def change(db: DB, source_id: int, version: int, wanted: dict[str, Any]) -> str:
     """Write the fields of ``wanted`` that differ from what is stored, when the stored version
     is the form's: ``"saved"``, ``"unchanged"``, ``"stale"`` or ``"missing"``."""
     allowed = {"enabled", "section", "limit_n", "title"}
-    with db.tx() as c:
+    with store.write(db) as c:
         row = c.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
         if row is None:
             return "missing"
@@ -106,7 +110,7 @@ def change(db: DB, source_id: int, version: int, wanted: dict[str, Any]) -> str:
 def delete(db: DB, source_id: int, version: int) -> str:
     """Remove a source and, with it, its items and their votes; the sections those votes
     counted in are scored again in the same transaction."""
-    with db.tx() as c:
+    with store.write(db) as c:
         voted = c.execute(
             "SELECT DISTINCT section FROM items WHERE source_id = ? AND vote != 0"
             " AND section IS NOT NULL",
@@ -165,7 +169,7 @@ def seed(db: DB, path: Path, replace: bool = False, dry_run: bool = False) -> li
         if not dry_run:
             db.run(
                 "INSERT INTO sources (kind, title, url, section, limit_n, enabled)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (kind, url) DO NOTHING",
                 f["kind"],
                 f["title"],
                 f["url"],

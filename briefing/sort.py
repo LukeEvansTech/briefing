@@ -175,7 +175,7 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
             log.warning("sorting: a batch of %d got no usable answer", len(batch))
             continue
         stamp = now()
-        with db.tx() as c:
+        with store.write(db) as c:
             for item_id, v in verdicts.items():
                 c.execute(
                     "UPDATE items SET section = ?, story = ?, kit = ?, customer = ?, urgent = ?,"
