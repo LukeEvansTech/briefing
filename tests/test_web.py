@@ -235,7 +235,9 @@ def test_a_deleted_source_id_is_never_reused(made):
     sources.delete(db, old, v)
     new = data.source(db, "New", "https://new.example/feed")
     assert new != old
-    r = c.post(f"/sources/{old}/delete", data={"version": v}, headers=ORIGIN, follow_redirects=False)
+    r = c.post(
+        f"/sources/{old}/delete", data={"version": v}, headers=ORIGIN, follow_redirects=False
+    )
     assert "note=stale" in r.headers["location"]
     assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 1
 

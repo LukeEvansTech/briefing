@@ -212,7 +212,11 @@ def summarise(
     data = {"title": item["title"], "source": item["source_title"], "text": text}
     prompt = SUMMARY.format(length=length, data=models.data_block(data))
     answer = models.ask(
-        db, model, prompt, SUMMARY_ANSWER, ok=lambda a: bool(sentence(a.get("summary"), SUMMARY_MAX))
+        db,
+        model,
+        prompt,
+        SUMMARY_ANSWER,
+        ok=lambda a: bool(sentence(a.get("summary"), SUMMARY_MAX)),
     )
     said = sentence(answer.get("summary") if isinstance(answer, dict) else None, SUMMARY_MAX)
     return (said or None), source
