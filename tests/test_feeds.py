@@ -1,5 +1,6 @@
 """Feed parsing in four formats, conditional GET, a failing source and the read caps."""
 
+import json
 import urllib.error
 
 import pytest
@@ -268,3 +269,35 @@ def test_links_resolve_against_the_address_after_a_redirect(settings, db):
     reader = fetch.Reader(s, opener=lambda _r, _t: Moved(atom))
     fetch.run(db, s, reader=reader)
     assert db.one("SELECT url FROM items")["url"] == "https://new.example/blog/posts/1"
+
+
+def test_plain_text_fields_keep_their_angle_brackets():
+    jf = json.dumps(
+        {
+            "version": "https://jsonfeed.org/version/1.1",
+            "items": [
+                {
+                    "id": "1",
+                    "url": "https://json.example/1",
+                    "title": "Why List<T> beats arrays",
+                    "content_text": "Use a < b and Map<K, V>.",
+                }
+            ],
+        }
+    ).encode()
+    (e,) = feeds.parse(jf, "https://json.example/")
+    assert e.title == "Why List<T> beats arrays" and e.text == "Use a < b and Map<K, V>."
+    atom = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+<entry><title type="text">Generic List&lt;T&gt;</title><link href="https://a.example/1"/>
+<summary type="html">&lt;p&gt;Hello &lt;b&gt;there&lt;/b&gt;&lt;/p&gt;</summary></entry>
+<entry><title>Default &lt;tag&gt; text</title><link href="https://a.example/2"/>
+<content type="text">x &lt;y&gt; z</content></entry></feed>"""
+    one, two = feeds.parse(atom, "https://a.example/feed")
+    assert one.title == "Generic List<T>" and one.text == "Hello there"
+    assert two.title == "Default <tag> text" and two.text == "x <y> z"
+    rss = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>R</title>
+<item><title>Vector&lt;int&gt; &amp;amp; more</title><link>https://r.example/1</link></item>
+<item><title>A &lt;b&gt;bold&lt;/b&gt; claim</title><link>https://r.example/2</link></item>
+</channel></rss>"""
+    one, two = feeds.parse(rss, "https://r.example/feed")
+    assert one.title == "Vector<int> & more" and two.title == "A bold claim"

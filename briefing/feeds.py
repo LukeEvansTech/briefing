@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import email.utils
+import html
 import json
 import re
 import urllib.error
@@ -134,6 +135,19 @@ def plain(html: str, cap: int = TEXT_MAX) -> str:
     return p.text()[:cap]
 
 
+# HTML tags a title may carry; ``<T>`` or ``<int>`` in a title is code, not markup
+TITLE_TAG = re.compile(
+    r"</?(a|abbr|b|br|cite|code|del|em|i|img|ins|kbd|mark|q|s|small|span|strong|sub|sup|u)\b[^>]*>",
+    re.I,
+)
+
+
+def rss_title(text: str) -> str:
+    """An RSS title: RSS never says whether it holds HTML, so markup is stripped only when it
+    has a real tag; otherwise it is text with its entities decoded."""
+    return text if TITLE_TAG.search(text) else squash(html.unescape(text))
+
+
 def article_text(body: bytes, cap: int = ARTICLE_MAX) -> str:
     """The paragraphs of a fetched page, capped."""
     p = _Text(paragraphs=True)
@@ -188,15 +202,26 @@ def _text(el: ET.Element, *names: str) -> str:
     return "".join(c.itertext()).strip() if c is not None else ""
 
 
-def _entry(guid: str, url: str, title: str, text: str, author: str, when: Any) -> Entry | None:
+def _entry(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    guid: str,
+    url: str,
+    title: str,
+    text: str,
+    author: str,
+    when: Any,
+    title_html: bool = True,
+    text_html: bool = True,
+) -> Entry | None:
+    """An entry; a field marked as HTML has its markup stripped, a plain-text one is kept as
+    written (``List<T>`` stays)."""
     if not url:
         return None
-    title = plain(title, TITLE_MAX) or url
+    title = (plain(title, TITLE_MAX) if title_html else squash(title)[:TITLE_MAX]) or url
     return Entry(
         guid=(guid or url)[:500],
         url=url,
         title=title,
-        text=plain(text),
+        text=plain(text) if text_html else squash(text)[:TEXT_MAX],
         author=plain(author, 200),
         published=stamp(when),
     )
@@ -209,6 +234,15 @@ def _based(el: ET.Element, base: str) -> str:
     """``base`` moved by the element's own ``xml:base``, which its children inherit."""
     own = el.get(XML_BASE)
     return urllib.parse.urljoin(base, own.strip()) if own and own.strip() else base
+
+
+def _atom(entry: ET.Element, *names: str) -> tuple[str, bool]:
+    """(text, whether it is HTML) of the first of ``names``: Atom's ``type`` says; xhtml is
+    already elements, so its text is plain."""
+    c = _child(entry, *names)
+    if c is None:
+        return "", False
+    return "".join(c.itertext()).strip(), c.get("type", "text").lower() == "html"
 
 
 def _atom_link(entry: ET.Element, base: str) -> str:
@@ -231,14 +265,18 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
         feed_base = _based(root, base)
         for e in (c for c in root if _local(c.tag) == "entry"):
             author = _child(e, "author")
+            title, title_html = _atom(e, "title")
+            text, text_html = _atom(e, "summary", "content")
             out.append(
                 _entry(
                     _text(e, "id"),
                     _atom_link(e, _based(e, feed_base)),
-                    _text(e, "title"),
-                    _text(e, "summary", "content"),
+                    title,
+                    text,
                     _text(author, "name") if author is not None else "",
                     _text(e, "published", "updated"),
+                    title_html,
+                    text_html,
                 )
             )
     elif kind in ("rss", "rdf"):
@@ -250,14 +288,16 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
             guid = _text(e, "guid") or about
             guid_el = _child(e, "guid")
             permalink = guid_el is None or guid_el.get("isPermaLink", "true").lower() != "false"
+            title = _text(e, "title")
             out.append(
                 _entry(
                     guid,
                     link or (web_link(guid) if permalink else ""),  # absolute only: no base
-                    _text(e, "title"),
+                    rss_title(title),
                     _text(e, "description", "encoded"),
                     _text(e, "creator", "author"),
                     _text(e, "pubdate", "date", "published"),
+                    title_html=bool(TITLE_TAG.search(title)),
                 )
             )
     else:
@@ -281,7 +321,9 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
             continue
         authors = i.get("authors") or ([i["author"]] if isinstance(i.get("author"), dict) else [])
         name = authors[0].get("name", "") if authors and isinstance(authors[0], dict) else ""
-        text = i.get("content_text") or i.get("summary") or i.get("content_html") or ""
+        text = i.get("content_text") or i.get("summary") or ""
+        is_html = not text  # only content_html is HTML in a JSON Feed
+        text = text or i.get("content_html") or ""
         out.append(
             _entry(
                 str(i.get("id") or ""),
@@ -290,6 +332,8 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
                 str(text),
                 str(name),
                 i.get("date_published") or i.get("date_modified"),
+                title_html=False,
+                text_html=is_html,
             )
         )
     return [e for e in out if e]
