@@ -72,7 +72,9 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             return 0
         run_id, said = edition.run(db, s, "manual", args.day, args.rebuild, not args.no_mail)
         print(
-            "already built (use --rebuild)" if said == edition.ALREADY else f"edition run {run_id}: {said}"
+            "already built (use --rebuild)"
+            if said == edition.ALREADY
+            else f"edition run {run_id}: {said}"
         )
         return 0 if run_id else 1
     if args.cmd == "mail":

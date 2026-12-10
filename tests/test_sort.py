@@ -166,8 +166,10 @@ def test_newest_means_newest_published_not_the_highest_id(db):
         return json.dumps({"items": [{"id": i, "section": "ai"} for i in ids]})
 
     assert sort.run(db, data.Model(answer), limit=12) == (12, 0)
-    done = {int(r["title"].rsplit(" ", 1)[1]) for r in db.all(
-        "SELECT title FROM items WHERE sorted_at IS NOT NULL")}
+    done = {
+        int(r["title"].rsplit(" ", 1)[1])
+        for r in db.all("SELECT title FROM items WHERE sorted_at IS NOT NULL")
+    }
     assert done == set(range(18, 30))
 
 

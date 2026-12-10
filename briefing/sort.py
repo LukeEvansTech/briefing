@@ -155,7 +155,8 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
         if not batch:
             break
         asked += len(batch)
-        before = (batch[-1]["newest"], batch[-1]["id"])  # a batch that fails waits for the next run, not the rest
+        # a batch that fails waits for the next run, not the rest
+        before = (batch[-1]["newest"], batch[-1]["id"])
         ids = {r["id"] for r in batch}
 
         def whole(answer: dict, ids: set[int] = ids) -> bool:

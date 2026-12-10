@@ -66,8 +66,7 @@ def test_failed_model_set_up_is_still_a_failed_run(settings, monkeypatch):
 
 
 def test_a_failed_fetch_run_exits_non_zero(settings, monkeypatch):
-    s = settings()
-    db = open_db(s.common.db_path)
+    settings()
 
     def failed(db, *_a):
         run_id = fetch.FETCH.start(db, "manual")

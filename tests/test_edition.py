@@ -370,7 +370,12 @@ def test_failed_sorting_leaves_the_day_unbuilt(settings, db):
     data.items(db, sid, data.entries(3))
     try:
         edition.run(
-            db, s, mail=False, model=data.Model(answer), read=lambda _u: "", sort_model=data.Model("")
+            db,
+            s,
+            mail=False,
+            model=data.Model(answer),
+            read=lambda _u: "",
+            sort_model=data.Model(""),
         )
     except RuntimeError:
         pass
