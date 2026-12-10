@@ -376,3 +376,19 @@ def test_an_address_typed_under_reddit_is_echoed_without_its_sign_in(made):
     got = c.post("/sources", data=form, headers=ORIGIN)
     assert "hunter2" not in got.text and "TOKEN" not in got.text
     assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_the_edition_metric_counts_a_partial_day_but_not_a_failed_mail(made):
+    from briefing.edition import DELIVERED, EDITION
+
+    _, db, _ = made
+    assert EDITION.last_success(db, DELIVERED) == 0
+    bad = EDITION.start(db, "manual")
+    EDITION.source(db, bad, "mail", 0, "failed: relay refused")
+    EDITION.finish(db, bad)
+    assert EDITION.last_success(db, DELIVERED) == 0
+    ok = EDITION.start(db, "manual")
+    EDITION.source(db, ok, "articles", 3, "1 summaries from feed text: the model gave none")
+    EDITION.source(db, ok, "mail", 1)
+    EDITION.finish(db, ok)
+    assert EDITION.last_success(db, DELIVERED) > 0

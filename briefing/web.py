@@ -326,9 +326,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     def gauges() -> dict:
         return {
-            "last_edition_success_timestamp_seconds": EDITION.last_success(
-                db, "status = 'success'"
-            ),
+            "last_edition_success_timestamp_seconds": EDITION.last_success(db, edition.DELIVERED),
             "sources_failing": db.one(
                 "SELECT COUNT(*) AS n FROM sources WHERE enabled = 1 AND fail_count > 0"
             )["n"],

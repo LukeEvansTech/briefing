@@ -436,6 +436,14 @@ def _sort(db: DB, s: Settings, run_id: int, anchor: str, sort_model: Any) -> int
     return left
 
 
+# An edition that was built and whose mail did not fail: a run is also "partial" when a summary
+# fell back to feed text, which is still a delivered day.
+DELIVERED = (
+    "status IN ('success', 'partial') AND id NOT IN"
+    " (SELECT run_id FROM edition_run_sources WHERE name = 'mail' AND error IS NOT NULL)"
+)
+
+
 def _mail(db: DB, s: Settings, run_id: int, day: str, mail: bool) -> str:
     """Send the day's mail as the run's last stage; what became of it."""
     if not mail:
