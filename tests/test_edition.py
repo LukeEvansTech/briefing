@@ -197,3 +197,32 @@ def test_item_sorted_after_an_edition_goes_in_the_next(settings, db):
     )
     edition.run(db, s, day="2026-01-02", mail=False, model=data.Model(answer), read=lambda _u: "")
     assert db.one("SELECT day FROM items WHERE id = ?", late)["day"] == "2026-01-02"
+
+
+def test_one_item_per_story_across_the_page(settings, db):
+    s = settings()
+    sorted_items(db, 3)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    lead = db.one("SELECT id, story FROM items WHERE lead = 1")
+    # a second report of the lead's story, and two of one other story, all tagged
+    other = data.items(db, db.one("SELECT id FROM sources")["id"], data.entries(3, prefix="Dup"))
+    db.run(
+        "UPDATE items SET day = ?, section = 'ai', story = ?, kit = 'Widgetd 4' WHERE id = ?",
+        day,
+        lead["story"],
+        other[-3],
+    )
+    for i in other[-2:]:
+        db.run(
+            "UPDATE items SET day = ?, section = 'ai', story = 'same thing', customer = 'X'"
+            " WHERE id = ?",
+            day,
+            i,
+        )
+    page = letter.content(db, day)
+    shown = [page["lead"]] + page["customers"] + page["kit"]
+    shown += [i for _, _, members in page["sections"] for i in members]
+    stories = [i["story"] for i in shown]
+    assert len(stories) == len(set(stories))
+    assert not page["kit"] and len(page["customers"]) == 1

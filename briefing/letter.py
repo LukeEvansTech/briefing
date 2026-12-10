@@ -58,34 +58,47 @@ def content(db: DB, day: str) -> dict:
         )
     ]
     lead = next((p for p in picks if p["lead"]), None)
-    seen = {lead["id"]} if lead else set()  # an item shows once, in the first group it fits
-    customers = [
-        _item(r)
-        for r in db.all(
-            f"{ITEM_SQL} WHERE i.day = ? AND i.customer IS NOT NULL"
-            " ORDER BY COALESCE(i.published, i.fetched) DESC, i.id DESC",
-            day,
-        )
-        if r["id"] not in seen
-    ][:CUSTOMERS_MAX]
-    seen |= {c["id"] for c in customers}
-    kit = [
-        _item(r)
-        for r in db.all(
-            f"{ITEM_SQL} WHERE i.day = ? AND i.kit IS NOT NULL"
-            " ORDER BY i.urgent DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
-            day,
-        )
-        if r["id"] not in seen
-    ]
-    seen |= {k["id"] for k in kit}
+    seen: set[str] = set()  # one item per story on the whole page, in the first group it fits
+
+    def once(rows: list[dict]) -> list[dict]:
+        out = []
+        for r in rows:
+            key = r["story"] or f"#{r['id']}"
+            if key not in seen:
+                seen.add(key)
+                out.append(r)
+        return out
+
+    if lead:
+        once([lead])
+    customers = once(
+        [
+            _item(r)
+            for r in db.all(
+                f"{ITEM_SQL} WHERE i.day = ? AND i.customer IS NOT NULL"
+                " ORDER BY i.pick DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
+                day,
+            )
+        ]
+    )[:CUSTOMERS_MAX]
+    kit = once(
+        [
+            _item(r)
+            for r in db.all(
+                f"{ITEM_SQL} WHERE i.day = ? AND i.kit IS NOT NULL ORDER BY i.urgent DESC,"
+                " i.pick DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
+                day,
+            )
+        ]
+    )
     order = {slug: n for n, slug in enumerate(SLUGS)}
     sections = []
+    rest = once([p for p in picks if not p["lead"]])
     for slug in SLUGS:
-        members = [p for p in picks if (p["section"] or "other") == slug and p["id"] not in seen]
+        members = [p for p in rest if (p["section"] or "other") == slug]
         if members:
             sections.append((slug, LABELS[slug], members))
-    shown = {p["id"] for p in picks} | {c["id"] for c in customers} | {k["id"] for k in kit}
+    shown = len(customers) + len(kit) + len(rest) + (1 if lead else 0)
     total = db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"]
     return {
         "day": day,
@@ -93,7 +106,7 @@ def content(db: DB, day: str) -> dict:
         "customers": customers,
         "kit": kit,
         "sections": sorted(sections, key=lambda s: order[s[0]]),
-        "rest": total - len(shown),
+        "rest": total - shown,
         "total": total,
     }
 
