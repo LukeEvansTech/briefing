@@ -50,8 +50,12 @@ def relearn(c: Any, source_id: int, section: str | None) -> None:
         "SELECT COALESCE(SUM(vote), 0) FROM items WHERE source_id = ?", (source_id,)
     ).fetchone()[0]
     c.execute("UPDATE sources SET score = ? WHERE id = ?", (clamp(float(total)), source_id))
-    if not section:
-        return
+    if section:
+        relearn_topic(c, section)
+
+
+def relearn_topic(c: Any, section: str) -> None:
+    """Work out one section's topic score again from the votes."""
     topic = c.execute(
         "SELECT COALESCE(SUM(vote), 0) FROM items WHERE section = ?", (section,)
     ).fetchone()[0]

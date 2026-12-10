@@ -55,3 +55,19 @@ def test_stale_vote_changes_nothing(db):
 
 def test_missing_item(db):
     assert votes.vote(db, 999, 1, 1) == "missing"
+
+
+def test_deleting_a_source_takes_its_votes_out_of_the_topic_scores(db):
+    from briefing import sources
+
+    sid, (a, *_) = setup(db)
+    keep = data.source(db, "Other", "https://other.example/feed")
+    (b,) = data.items(db, keep, data.entries(1, prefix="Kept"))
+    db.run("UPDATE items SET section = 'ai' WHERE id = ?", b)
+    votes.vote(db, a, 1, version(db, a))
+    votes.vote(db, b, -1, version(db, b))
+    assert topic_scores(db)["ai"] == 0.0
+    v = db.one("SELECT version FROM sources WHERE id = ?", sid)["version"]
+    assert sources.delete(db, sid, v) == "deleted"
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE source_id = ?", sid)["n"] == 0
+    assert topic_scores(db)["ai"] == -1.0

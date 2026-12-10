@@ -14,7 +14,7 @@ from typing import Any, Callable
 from fieldkit.db import DB
 
 from . import db as store
-from . import feeds, reddit
+from . import feeds, reddit, votes
 from .config import SLUGS
 from .feeds import FeedError
 
@@ -99,9 +99,18 @@ def change(db: DB, source_id: int, version: int, wanted: dict[str, Any]) -> str:
 
 
 def delete(db: DB, source_id: int, version: int) -> str:
+    """Remove a source and, with it, its items and their votes; the sections those votes
+    counted in are scored again in the same transaction."""
     with db.tx() as c:
+        voted = c.execute(
+            "SELECT DISTINCT section FROM items WHERE source_id = ? AND vote != 0"
+            " AND section IS NOT NULL",
+            (source_id,),
+        ).fetchall()
         cur = c.execute("DELETE FROM sources WHERE id = ? AND version = ?", (source_id, version))
         if cur.rowcount == 1:
+            for row in voted:
+                votes.relearn_topic(c, row["section"])
             return "deleted"
         found = c.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone()
         return "stale" if found else "missing"
