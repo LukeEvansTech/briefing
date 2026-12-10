@@ -201,7 +201,8 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         section: str = Form("other"),
         limit: str = Form("5"),
     ):
-        form = {"kind": kind, "title": title, "url": url, "section": section, "limit": limit}
+        shown_url = "" if sources.signed_in(url) else url  # never echo a password back
+        form = {"kind": kind, "title": title, "url": shown_url, "section": section, "limit": limit}
         try:
             n = int(limit) if limit.strip().isdigit() else 0
             sources.add(db, sources.clean(kind, title, url, section, n), check_source)

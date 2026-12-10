@@ -131,7 +131,7 @@ def test_source_add_edit_delete(made, monkeypatch):
         data={
             "kind": "rss",
             "title": "Feed",
-            "url": "https://user:pw@feed.example/rss?key=k",
+            "url": "https://feed.example/rss?key=k",
             "section": "ai",
             "limit": "5",
         },
@@ -140,7 +140,7 @@ def test_source_add_edit_delete(made, monkeypatch):
     )
     assert r.status_code == 303
     page = c.get("/sources").text
-    assert "https://feed.example/rss" in page and "pw@" not in page and "key=k" not in page
+    assert "https://feed.example/rss" in page and "key=k" not in page
     row = db.one("SELECT * FROM sources")
     r = c.post(
         f"/sources/{row['id']}/edit",
@@ -289,3 +289,13 @@ def test_spend_adds_up(db):
     add_spend(db, 1.25)
     add_spend(db, 0.5)
     assert db.get("model_spend", 0.0) == 1.75
+
+
+def test_a_feed_that_needs_a_sign_in_is_refused_and_never_echoed(made):
+    c, db, _ = made
+    form = {"kind": "rss", "url": "https://user:hunter2@news.example/rss", "section": "other"}
+    got = c.post("/sources", data={**form, "limit": "5"}, headers=ORIGIN)
+    assert "Feeds that need a sign-in are not supported." in got.text
+    assert "hunter2" not in got.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+    assert sources.shown("https://user:hunter2@news.example/rss") == "https://news.example/rss"

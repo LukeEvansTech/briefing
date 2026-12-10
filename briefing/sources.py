@@ -37,6 +37,11 @@ def shown(url: str) -> str:
     return f"{p.scheme}://{host}{port}{p.path}" if host else ""
 
 
+def signed_in(url: str) -> bool:
+    """Whether an address carries a user or password part."""
+    return "@" in urllib.parse.urlsplit(url.strip()).netloc
+
+
 def clean(kind: str, title: str, url: str, section: str, limit: int) -> dict[str, Any]:
     """A source's fields, checked; raises ValueError with a sentence to show."""
     if kind not in KINDS:
@@ -44,6 +49,8 @@ def clean(kind: str, title: str, url: str, section: str, limit: int) -> dict[str
     title = feeds.squash(title)[:TITLE_MAX]
     url = url.strip()
     if kind == "rss":
+        if signed_in(url):
+            raise ValueError("Feeds that need a sign-in are not supported.")
         if not feeds.web_link(url) or urllib.parse.urlsplit(url).scheme not in ("http", "https"):
             raise ValueError("A feed's address starts with https:// or http://.")
         if not shown(url):
