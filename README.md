@@ -10,8 +10,9 @@ items up and down.
   JSON Feed, and the top posts of the day from subreddits through Reddit's API. New items are
   stored for good. A source's first read keeps only the last 3 days (or the newest 20 undated
   items) and one read stores at most 60 new items; the Sources page notes when a cap was hit.
-  Then the sort model gives each new item a section, a story key, the kit entry or customer
-  technology it concerns and whether it is urgent.
+  Then the sort model, newest first and at most `BRIEFING_SORT_MAX` items a run, gives each new
+  item a section, a story key, the kit entry or customer technology it concerns and whether it
+  is urgent.
 - **Edition** (daily): takes every sorted item of the last 36 hours not yet in an edition,
   folds reports of one story together, ranks them against the owner's profile and past votes
   with the write model, picks up to 25 (at most 5 a section; Collecting and Retro gaming only
@@ -45,26 +46,27 @@ To look at the pages with invented data and no network:
 
 ## Settings
 
-| Variable                                                           | Default         | What                                                                                                |
-| ------------------------------------------------------------------ | --------------- | --------------------------------------------------------------------------------------------------- |
-| `BRIEFING_DATA`                                                    | `data`          | Folder for the database                                                                             |
-| `BRIEFING_DB`                                                      |                 | The database file itself, instead of one in `BRIEFING_DATA`                                         |
-| `BRIEFING_TZ`                                                      | `Europe/London` | Zone for schedules and times shown                                                                  |
-| `BRIEFING_PUBLIC_URL`                                              |                 | The app's address: links in mail, and an allowed host                                               |
-| `BRIEFING_ALLOWED_HOSTS`                                           |                 | More hostnames pages answer under (comma-separated)                                                 |
-| `BRIEFING_FETCH_SCHEDULE`                                          | `7 * * * *`     | When to fetch (cron)                                                                                |
-| `BRIEFING_EDITION_SCHEDULE`                                        | `15 6 * * *`    | When to build the edition (cron)                                                                    |
-| `BRIEFING_SCHEDULER`                                               | `on`            | `off` runs no schedule (commands only)                                                              |
-| `BRIEFING_PICKS`                                                   | `25`            | Picks an edition                                                                                    |
-| `BRIEFING_PER_SECTION`                                             | `5`             | Picks a section                                                                                     |
-| `BRIEFING_LLM_URL`, `BRIEFING_LLM_KEY`                             |                 | An OpenAI-compatible endpoint and its key                                                           |
-| `BRIEFING_MODEL_SORT`                                              | `self-hosted`   | Model that sorts items                                                                              |
-| `BRIEFING_MODEL_WRITE`                                             | `claude`        | Model that ranks and summarises                                                                     |
-| `BRIEFING_SMTP_HOST`, `BRIEFING_SMTP_PORT`                         | `25`            | Mail relay                                                                                          |
-| `BRIEFING_MAIL_FROM`, `BRIEFING_MAIL_TO`                           |                 | Mail sender and recipient (mail needs both and the public URL)                                      |
-| `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_REFRESH_TOKEN` |                 | Reddit API; without them Reddit sources are skipped                                                 |
-| `BRIEFING_FAKE_LLM`                                                | off             | Development only: both models answer from the data alone. Refused unless the version ends in `-dev` |
-| `APP_VERSION`                                                      | `0.0.0-dev`     | Set by the image build                                                                              |
+| Variable                                                           | Default         | What                                                                                                         |
+| ------------------------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `BRIEFING_DATA`                                                    | `data`          | Folder for the database                                                                                      |
+| `BRIEFING_DB`                                                      |                 | The database file itself, instead of one in `BRIEFING_DATA`                                                  |
+| `BRIEFING_TZ`                                                      | `Europe/London` | Zone for schedules and times shown                                                                           |
+| `BRIEFING_PUBLIC_URL`                                              |                 | The app's address: links in mail, and an allowed host                                                        |
+| `BRIEFING_ALLOWED_HOSTS`                                           |                 | More hostnames pages answer under (comma-separated)                                                          |
+| `BRIEFING_FETCH_SCHEDULE`                                          | `7 * * * *`     | When to fetch (cron)                                                                                         |
+| `BRIEFING_EDITION_SCHEDULE`                                        | `15 6 * * *`    | When to build the edition (cron)                                                                             |
+| `BRIEFING_SCHEDULER`                                               | `on`            | `off` runs no schedule (commands only)                                                                       |
+| `BRIEFING_PICKS`                                                   | `25`            | Picks an edition                                                                                             |
+| `BRIEFING_PER_SECTION`                                             | `5`             | Picks a section                                                                                              |
+| `BRIEFING_SORT_MAX`                                                | `600`           | Items sorted a run; the edition first sorts what is left in its own 36 hours, and says how many it could not |
+| `BRIEFING_LLM_URL`, `BRIEFING_LLM_KEY`                             |                 | An OpenAI-compatible endpoint and its key                                                                    |
+| `BRIEFING_MODEL_SORT`                                              | `self-hosted`   | Model that sorts items                                                                                       |
+| `BRIEFING_MODEL_WRITE`                                             | `claude`        | Model that ranks and summarises                                                                              |
+| `BRIEFING_SMTP_HOST`, `BRIEFING_SMTP_PORT`                         | `25`            | Mail relay                                                                                                   |
+| `BRIEFING_MAIL_FROM`, `BRIEFING_MAIL_TO`                           |                 | Mail sender and recipient (mail needs both and the public URL)                                               |
+| `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_REFRESH_TOKEN` |                 | Reddit API; without them Reddit sources are skipped                                                          |
+| `BRIEFING_FAKE_LLM`                                                | off             | Development only: both models answer from the data alone. Refused unless the version ends in `-dev`          |
+| `APP_VERSION`                                                      | `0.0.0-dev`     | Set by the image build                                                                                       |
 
 Metrics at `/metrics`: `briefing_last_fetch_success_timestamp_seconds`,
 `briefing_last_edition_success_timestamp_seconds`, `briefing_sources_failing`,

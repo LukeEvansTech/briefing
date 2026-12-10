@@ -36,6 +36,7 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     model_write: str
     picks: int
     per_section: int
+    sort_max: int
     allowed_hosts: str = ""
     reddit_id: str = ""
     reddit_secret: str = field(default="", repr=False)
@@ -67,6 +68,7 @@ def load() -> Settings:
         model_write=env_str("BRIEFING_MODEL_WRITE", "claude"),
         picks=max(1, env_int("BRIEFING_PICKS", 25)),
         per_section=max(1, env_int("BRIEFING_PER_SECTION", 5)),
+        sort_max=max(1, env_int("BRIEFING_SORT_MAX", 600)),
         allowed_hosts=env_str("BRIEFING_ALLOWED_HOSTS"),
         reddit_id=env_str("REDDIT_CLIENT_ID"),
         reddit_secret=env_str("REDDIT_CLIENT_SECRET"),

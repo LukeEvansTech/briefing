@@ -22,12 +22,14 @@ def test_sort_and_edition_commands_record_their_runs(settings):
     assert cli.main(["sort"]) == 0
     run = db.one("SELECT * FROM fetch_runs ORDER BY id DESC LIMIT 1")
     assert run["trigger"] == "manual" and run["status"] == "success"
-    assert stages(db, "fetch_run_sources", run["id"]) == [fetch.SORTING]
+    assert stages(db, "fetch_run_sources", run["id"]) == [fetch.SORTING, fetch.LEFT]
 
     assert cli.main(["edition", "--no-mail"]) == 0
     run = db.one("SELECT * FROM edition_runs ORDER BY id DESC LIMIT 1")
     assert run["finished"] and run["status"] in ("success", "partial")
     assert stages(db, "edition_run_sources", run["id"]) == [
+        fetch.SORTING,
+        fetch.LEFT,
         "candidates",
         "ranked",
         "articles",

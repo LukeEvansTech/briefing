@@ -227,3 +227,30 @@ def test_one_item_per_story_across_the_page(settings, db):
     stories = [i["story"] for i in shown]
     assert len(stories) == len(set(stories))
     assert not page["kit"] and len(page["customers"]) == 1
+
+
+def test_edition_sorts_the_backlog_and_counts_what_is_left(settings, db):
+    s = settings(BRIEFING_SORT_MAX="2")
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(3))
+
+    def sorter(prompt):
+        asked = [i for n, i in enumerate(ids) if f'"Story number {n}"' in prompt]
+        return json.dumps({"items": [{"id": i, "section": "ai"} for i in asked]})
+
+    run_id, said = edition.run(
+        db,
+        s,
+        mail=False,
+        model=data.Model(answer),
+        read=lambda _u: "",
+        sort_model=data.Model(sorter),
+    )
+    assert said == "built"
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL")["n"] == 2
+    assert json.loads(db.one("SELECT counts FROM days")["counts"])["unsorted"] == 1
+    left = db.one(
+        "SELECT count FROM edition_run_sources WHERE run_id = ? AND name = 'left unsorted'",
+        run_id,
+    )
+    assert left["count"] == 1

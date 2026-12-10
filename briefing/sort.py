@@ -22,7 +22,6 @@ from .config import SECTIONS, SLUGS
 
 log = logging.getLogger(__name__)
 BATCH = 25
-MAX_BATCHES = 8  # per fetch: a backlog drains over a few runs instead of one long one
 ANSWER = 8000  # room for a model that thinks before it answers
 STORY = re.compile(r"[a-z0-9][a-z0-9 -]{1,78}[a-z0-9]")
 EXTRA = {"reasoning_effort": "low", "temperature": 0}
@@ -110,25 +109,46 @@ def validate(answer: Any, ids: set[int], kit: list[str], customer: list[str]) ->
     return out
 
 
-def unsorted(db: DB, limit: int, after: int = 0) -> list[Any]:
+Window = tuple[str, str] | None  # (after, up to) on the fetched time, or every item
+
+
+def _where(window: Window) -> tuple[str, list[Any]]:
+    if window is None:
+        return "i.sorted_at IS NULL", []
+    return "i.sorted_at IS NULL AND i.fetched > ? AND i.fetched <= ?", list(window)
+
+
+def unsorted(db: DB, limit: int, before: int | None = None, window: Window = None) -> list[Any]:
+    """Items waiting to be sorted, newest first."""
+    cond, args = _where(window)
     return db.all(
         "SELECT i.id, i.title, i.text, s.title AS source_title, s.section AS hint"
-        " FROM items i JOIN sources s ON s.id = i.source_id"
-        " WHERE i.sorted_at IS NULL AND i.id > ? ORDER BY i.id LIMIT ?",
-        after,
+        f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {cond}"  # nosec B608
+        " AND i.id < ? ORDER BY i.id DESC LIMIT ?",
+        *args,
+        before if before is not None else 2**62,
         limit,
     )
 
 
-def run(db: DB, model: Any) -> tuple[int, int]:
-    """Sort what is waiting; (items sorted, batches that failed)."""
+def waiting(db: DB, window: Window = None) -> int:
+    """How many items are still unsorted."""
+    cond, args = _where(window)
+    return db.one(f"SELECT COUNT(*) AS n FROM items i WHERE {cond}", *args)["n"]  # nosec B608
+
+
+def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[int, int]:
+    """Sort what is waiting, newest first, asking about at most ``limit`` items; (items
+    sorted, batches that failed)."""
     kit, customer = store.lines(db, "kit"), store.lines(db, "customer")
-    sorted_n = failed = after = 0
-    for _ in range(MAX_BATCHES):
-        batch = unsorted(db, BATCH, after)
+    sorted_n = failed = asked = 0
+    before: int | None = None
+    while asked < limit:
+        batch = unsorted(db, min(BATCH, limit - asked), before, window)
         if not batch:
             break
-        after = batch[-1]["id"]  # a batch that fails waits for the next fetch, not the rest
+        asked += len(batch)
+        before = batch[-1]["id"]  # a batch that fails waits for the next run, not the rest
         ids = {r["id"] for r in batch}
 
         def usable(answer: dict, ids: set[int] = ids) -> bool:

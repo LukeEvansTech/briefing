@@ -118,7 +118,7 @@ def test_a_bad_batch_does_not_block_the_next(db):
     ids = data.items(db, sid, data.entries(sort.BATCH + 3))
 
     def answer(prompt):
-        if '"Story number 0"' in prompt:
+        if f'"Story number {len(ids) - 1}"' in prompt:  # the newest batch, asked first
             return "not json"
         asked = [i for n, i in enumerate(ids) if f'"Story number {n}"' in prompt]
         return json.dumps({"items": [{"id": i, "section": "ai"} for i in asked]})
@@ -136,3 +136,17 @@ def test_prompt_narrows_customer_and_urgent(db):
     prompt = " ".join(model.prompts[0].split())
     assert "Never for an individual routine CVE" in prompt
     assert "the item itself states that the flaw is exploited in the wild" in prompt
+
+
+def test_limit_takes_the_newest_first(db):
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(30))
+
+    def answer(prompt):
+        asked = [i for n, i in enumerate(ids) if f'"Story number {n}"' in prompt]
+        return json.dumps({"items": [{"id": i, "section": "ai"} for i in asked]})
+
+    assert sort.run(db, data.Model(answer), limit=12) == (12, 0)
+    left = [r["id"] for r in db.all("SELECT id FROM items WHERE sorted_at IS NULL ORDER BY id")]
+    assert left == ids[:18]
+    assert sort.waiting(db) == 18

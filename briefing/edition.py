@@ -20,7 +20,7 @@ from fieldkit import runs
 from fieldkit.db import DB
 
 from . import db as store
-from . import feeds, letter, models
+from . import feeds, fetch, letter, models, sort
 from .config import HIGH_BAR, SECTIONS, SLUGS, Settings
 from .db import EDITION, EDITION_LOCK
 
@@ -74,6 +74,11 @@ def sentence(value: Any, cap: int) -> str:
     return "" if URLISH.search(text) else text[:cap]
 
 
+def window(anchor: str) -> tuple[str, str]:
+    """The fetched times an edition looks at: the 36 hours up to ``anchor``."""
+    return (runs.parse(anchor) - dt.timedelta(hours=WINDOW_H)).strftime(runs.FORMAT), anchor
+
+
 def candidates(db: DB, anchor: str, day: str, rebuild: bool) -> list[dict]:
     """Sorted items fetched in the 36 hours before ``anchor`` and in no edition yet. Not "since
     the last edition": an item fetched before it but sorted after it still has no day."""
@@ -82,8 +87,7 @@ def candidates(db: DB, anchor: str, day: str, rebuild: bool) -> list[dict]:
         " JOIN sources s ON s.id = i.source_id"
         " WHERE i.sorted_at IS NOT NULL AND i.fetched > ? AND i.fetched <= ?"
         " AND (i.day IS NULL OR (? AND i.day = ?)) ORDER BY i.id",
-        (runs.parse(anchor) - dt.timedelta(hours=WINDOW_H)).strftime(runs.FORMAT),
-        anchor,
+        *window(anchor),
         int(rebuild),
         day,
     )
@@ -231,6 +235,7 @@ def run(
     mail: bool = True,
     model: Any = None,
     read: PageReader = feeds.read_page,
+    sort_model: Any = None,
 ) -> tuple[int, str]:
     """Build one edition; (its id in the ledger or 0 when another edition holds the lock, what
     happened). Every build, from the schedule, the button or the command line, is a run in the
@@ -248,7 +253,8 @@ def run(
                 return run_id, "built"
             anchor = built["built_at"] if built else runs.now()
             model = model or models.writer(s)
-            said = _build(db, s, run_id, day, anchor, rebuild, model, read)
+            left = _sort(db, s, run_id, anchor, sort_model)
+            said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
             if said == "built":
                 said = _mail(db, s, run_id, day, mail)
             store.add_spend(db, getattr(model.usage, "cost", 0.0))
@@ -267,6 +273,20 @@ def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
         return said if said == "built" else run_id > 0
 
     return runs.begin(db, job, trigger, name=EDITION_LOCK)
+
+
+def _sort(db: DB, s: Settings, run_id: int, anchor: str, sort_model: Any) -> int:
+    """Sort what the fetches left unsorted in this edition's window, so a backlog does not
+    thin the edition; how many still wait (shown on the day and the run)."""
+    span = window(anchor)
+    if sort_model is not None or s.llm_on:
+        model = sort_model or models.sorter(s)
+        left = fetch.sort_stage(db, EDITION, run_id, model, s.sort_max, span)
+        store.add_spend(db, getattr(model.usage, "cost", 0.0))
+        return left
+    left = sort.waiting(db, span)
+    EDITION.source(db, run_id, fetch.LEFT, left, None, 0.0, left > 0)
+    return left
 
 
 def _mail(db: DB, s: Settings, run_id: int, day: str, mail: bool) -> str:
@@ -290,6 +310,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     rebuild: bool,
     model: Any,
     read: PageReader,
+    left: int = 0,
 ) -> str:
     began = time.monotonic()
     rows = candidates(db, anchor, day, rebuild)
@@ -315,7 +336,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         took = time.monotonic() - began
         # partial: some picks were summarised from their feed text because the page was not read
         EDITION.source(db, run_id, "articles", read_n, None, took, read_n < len(summaries))
-    counts = {"items": len(rows), "stories": len(reps), "picks": len(picks)}
+    counts = {"items": len(rows), "stories": len(reps), "picks": len(picks), "unsorted": left}
     with db.tx() as c:
         if rebuild:
             c.execute(

@@ -22,6 +22,7 @@ from .feeds import Entry, FeedError
 
 log = logging.getLogger(__name__)
 SORTING = "sorting"
+LEFT = "left unsorted"
 DELIVERED = "status IN ('success', 'partial')"
 
 
@@ -183,7 +184,7 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
             FETCH.source(db, run_id, name, added, error, time.monotonic() - began)
             tried, read_any = True, read_any or error is None
         if s.llm_on:
-            sort_stage(db, run_id, model or models.sorter(s))
+            sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
         # Sorting what was stored before does not make a fetch in which every source failed
         # any less failed.
         FETCH.finish(db, run_id, status="failed" if tried and not read_any else None)
@@ -193,13 +194,19 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
     return run_id
 
 
-def sort_stage(db: DB, run_id: int, model: Any) -> None:
-    """Sort what is waiting, as the run's ``sorting`` row."""
+def sort_stage(
+    db: DB, ledger: runs.Ledger, run_id: int, model: Any, limit: int, window: Any = None
+) -> int:
+    """Sort what is waiting, newest first, as the run's ``sorting`` row, then a ``left
+    unsorted`` row with how many still wait. Returns that number."""
     began = time.monotonic()
-    done, failed = sort.run(db, model)
+    done, failed = sort.run(db, model, limit, window)
     error = "the model gave no usable answer" if failed and not done else None
     took = time.monotonic() - began
-    FETCH.source(db, run_id, SORTING, None if error else done, error, took, bool(failed))
+    ledger.source(db, run_id, SORTING, None if error else done, error, took, bool(failed))
+    left = sort.waiting(db, window)
+    ledger.source(db, run_id, LEFT, left, None, 0.0, left > 0)
+    return left
 
 
 def sort_only(db: DB, s: Settings, trigger: str = "manual", model: Any = None) -> int:
@@ -211,7 +218,7 @@ def sort_only(db: DB, s: Settings, trigger: str = "manual", model: Any = None) -
         FETCH.mark_interrupted(db)
         run_id = FETCH.start(db, trigger)
         try:
-            sort_stage(db, run_id, model or models.sorter(s))
+            sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
             FETCH.finish(db, run_id)
         except Exception as e:
             FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
