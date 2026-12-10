@@ -352,7 +352,12 @@ def test_a_refused_address_is_echoed_without_its_query(made, monkeypatch):
         raise FeedError("HTTP 500")
 
     monkeypatch.setattr(fetch.Reader, "read", refuse)
-    form = {"kind": "rss", "url": "https://feeds.example/rss?key=TOKEN", "section": "other", "limit": "5"}
+    form = {
+        "kind": "rss",
+        "url": "https://feeds.example/rss?key=TOKEN",
+        "section": "other",
+        "limit": "5",
+    }
     got = c.post("/sources", data=form, headers=ORIGIN)
     assert "TOKEN" not in got.text and "key=" not in got.text
     assert 'value="https://feeds.example/rss"' in got.text

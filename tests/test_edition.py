@@ -655,5 +655,7 @@ def test_a_rebuilt_day_is_unsent_until_it_is_mailed_again(settings, db):
     edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
     day = db.one("SELECT day FROM days")["day"]
     db.run("UPDATE days SET mail_state = 'sent' WHERE day = ?", day)
-    edition.run(db, s, day=day, rebuild=True, mail=False, model=data.Model(answer), read=lambda _u: "")
+    edition.run(
+        db, s, day=day, rebuild=True, mail=False, model=data.Model(answer), read=lambda _u: ""
+    )
     assert db.one("SELECT mail_state FROM days")["mail_state"] == ""
