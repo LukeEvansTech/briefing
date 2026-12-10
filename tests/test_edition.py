@@ -448,3 +448,21 @@ def test_a_tag_on_another_report_shows_the_stories_pick(settings, db):
     assert [(i["id"], i["kit"]) for i in page["kit"]] == [(ids[2], "Tagged")]
     shown = [i["id"] for _, _, members in page["sections"] for i in members]
     assert ids[1] not in shown and ids[2] not in shown  # once on the page, in its first group
+
+
+def test_an_urgent_report_makes_the_shown_pick_urgent(settings, db):
+    s = settings()
+    ids = sorted_items(db, 2)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    sid = db.one("SELECT id FROM sources")["id"]
+    other = data.items(db, sid, data.entries(1, prefix="Urgent"))[-1]
+    story = db.one("SELECT story FROM items WHERE id = ?", ids[1])["story"]
+    db.run(
+        "UPDATE items SET day = ?, story = ?, kit = 'Widgetd 4', urgent = 1 WHERE id = ?",
+        day,
+        story,
+        other,
+    )
+    page = letter.content(db, day)
+    assert [(i["id"], i["urgent"]) for i in page["kit"]] == [(ids[1], 1)]

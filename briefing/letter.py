@@ -80,6 +80,7 @@ def content(db: DB, day: str) -> dict:
         for r in rows:
             item = by_story.get(r["story"] or f"#{r['id']}") or _item(r)
             item[tag] = item[tag] or r[tag]
+            item["urgent"] = max(item["urgent"], r["urgent"])  # urgent if any report says so
             out.append((-(r["urgent"] if urgent else 0), -item["pick"], len(out), item))
         return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
 
