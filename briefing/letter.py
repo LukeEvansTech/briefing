@@ -58,6 +58,9 @@ def content(db: DB, day: str) -> dict:
         )
     ]
     lead = next((p for p in picks if p["lead"]), None)
+    if lead is None and picks:  # the lead's source was deleted: the best pick left leads
+        lead = picks[0]
+        lead["lead"] = 1
     seen: set[str] = set()  # one item per story on the whole page, in the first group it fits
 
     def once(rows: list[dict], cap: int | None = None) -> list[dict]:

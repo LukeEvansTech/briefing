@@ -512,3 +512,16 @@ def test_no_pick_left_leaves_the_day_unbuilt(settings, db):
         pass
     assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
     assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_a_day_whose_lead_was_deleted_leads_with_its_best_pick(settings, db):
+    s = settings()
+    ids, more = two_sources(db)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    lead_source = db.one("SELECT source_id FROM items WHERE id = ?", ids[0])["source_id"]
+    db.run("DELETE FROM sources WHERE id = ?", lead_source)
+    page = letter.content(db, day)
+    assert page["lead"]["id"] == more[0]
+    shown = [i["id"] for _, _, members in page["sections"] for i in members]
+    assert more[0] not in shown and more[1] in shown
