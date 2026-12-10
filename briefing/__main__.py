@@ -49,8 +49,12 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             print("\n".join(fetch.dry_run(db, s, args.source)))
             return 0
         run_id = fetch.run(db, s, "manual", args.source)
-        print(f"fetch run {run_id}" if run_id else "another fetch is running")
-        return 0 if run_id else 1
+        if not run_id:
+            print("another fetch is running")
+            return 1
+        row = db.one("SELECT status FROM fetch_runs WHERE id = ?", run_id)
+        print(f"fetch run {run_id}: {row['status']}")
+        return 1 if row["status"] == "failed" else 0  # partial is a normal day: a dead feed
     if args.cmd == "sort":
         if not s.llm_on:
             print("no model configured (BRIEFING_LLM_URL)")

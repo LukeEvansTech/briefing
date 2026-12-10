@@ -61,3 +61,16 @@ def test_failed_model_set_up_is_still_a_failed_run(settings, monkeypatch):
     except ValueError:
         pass
     assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_a_failed_fetch_run_exits_non_zero(settings, monkeypatch):
+    s = settings()
+    db = open_db(s.common.db_path)
+
+    def failed(db, *_a):
+        run_id = fetch.FETCH.start(db, "manual")
+        fetch.FETCH.finish(db, run_id, status="failed", error="every source failed")
+        return run_id
+
+    monkeypatch.setattr(fetch, "run", failed)
+    assert cli.main(["fetch"]) == 1
