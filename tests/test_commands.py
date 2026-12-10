@@ -90,3 +90,13 @@ def test_a_day_must_be_a_real_date(settings):
             cli.main(["edition", "--no-mail", "--day", bad])
     assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
     assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 0
+
+
+def test_an_edition_whose_mail_failed_exits_non_zero(settings, monkeypatch):
+    from briefing import letter
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    fetch.store(db, data.source(db), data.entries(2))
+    monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTP refused")
+    assert cli.main(["edition"]) == 1

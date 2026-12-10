@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             if said == edition.ALREADY
             else f"edition run {run_id}: {said}"
         )
-        return 0 if run_id else 1
+        return 0 if run_id and not said.startswith("failed") else 1
     if args.cmd == "mail":
         if not db.one("SELECT 1 FROM days WHERE day = ?", args.day):
             print("no edition for that day")
