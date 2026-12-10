@@ -21,7 +21,7 @@ def test_sort_and_edition_commands_record_their_runs(settings, capsys):
     fetch.store(db, sid, data.entries(3))
     assert cli.main(["sort"]) == 0
     run = db.one("SELECT * FROM fetch_runs ORDER BY id DESC LIMIT 1")
-    assert run["trigger"] == "manual" and run["status"] == "success"
+    assert run["trigger"] == fetch.SORT and run["status"] == "success"
     assert stages(db, "fetch_run_sources", run["id"]) == [fetch.SORTING, fetch.LEFT]
 
     assert cli.main(["edition", "--no-mail"]) == 0
@@ -100,3 +100,20 @@ def test_an_edition_whose_mail_failed_exits_non_zero(settings, monkeypatch):
     fetch.store(db, data.source(db), data.entries(2))
     monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTP refused")
     assert cli.main(["edition"]) == 1
+
+
+def test_a_sort_only_run_is_not_a_fetch(settings):
+    from fieldkit import runs
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    fetch.store(db, data.source(db), data.entries(2))
+    assert cli.main(["sort"]) == 0
+    assert db.one("SELECT trigger FROM fetch_runs")["trigger"] == fetch.SORT
+    assert fetch.FETCH.last_success(db, fetch.DELIVERED) == 0.0  # the gauge
+    assert fetch.last_started(db) == 0.0  # so the catch-up still runs
+    run_id = fetch.run(db, s, "schedule", reader=type("R", (), {"read": lambda *_a: ([], None, None)})())
+    assert fetch.FETCH.last_success(db, fetch.DELIVERED) > 0
+    assert fetch.last_started(db) == runs.parse(
+        db.one("SELECT started FROM fetch_runs WHERE id = ?", run_id)["started"]
+    ).timestamp()

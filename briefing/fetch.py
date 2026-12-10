@@ -23,7 +23,19 @@ from .feeds import Entry, FeedError
 log = logging.getLogger(__name__)
 SORTING = "sorting"
 LEFT = "left unsorted"
-DELIVERED = "status IN ('success', 'partial')"
+SORT = "sort"  # the trigger of a sort-only run: it reads no source, so it is never a fetch
+# a fetch that read something; a sort-only run never counts, whatever its status
+DELIVERED = "status IN ('success', 'partial') AND trigger != 'sort'"
+
+
+def last_started(db: DB) -> float:
+    """Unix time the last fetch that was not cut off started, or 0; sort-only runs left out."""
+    row = db.one(
+        f"SELECT started FROM {FETCH.runs}"  # nosec B608
+        " WHERE status NOT IN ('running', 'interrupted') AND trigger != ? ORDER BY id DESC LIMIT 1",
+        SORT,
+    )
+    return runs.parse(row["started"]).timestamp() if row else 0.0
 
 
 REMOVED = "removed"  # store's note when the source was deleted while it was read
@@ -224,14 +236,14 @@ def sort_stage(
     return left
 
 
-def sort_only(db: DB, s: Settings, trigger: str = "manual", model: Any = None) -> int:
+def sort_only(db: DB, s: Settings, model: Any = None) -> int:
     """Sorting with no reading, for the ``sort`` command: a fetch run with one row. Its id, or 0
     when a fetch holds the lock."""
     with FETCH.only(db, FETCH_LOCK) as mine:
         if not mine:
             return 0
         FETCH.mark_interrupted(db)
-        run_id = FETCH.start(db, trigger)
+        run_id = FETCH.start(db, SORT)
         try:
             sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
             FETCH.finish(db, run_id)

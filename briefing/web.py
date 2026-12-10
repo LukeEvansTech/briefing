@@ -101,7 +101,10 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     design.mount(app)
 
     def status_items() -> list[tuple[str, str]]:
-        last = db.one(f"SELECT * FROM {FETCH.runs} ORDER BY id DESC LIMIT 1")  # nosec B608
+        last = db.one(
+            f"SELECT * FROM {FETCH.runs} WHERE trigger != ? ORDER BY id DESC LIMIT 1",  # nosec B608
+            fetch.SORT,
+        )
         made = db.one("SELECT * FROM days ORDER BY day DESC LIMIT 1")
         items = [
             pages.run_item(
@@ -365,7 +368,7 @@ def start_jobs(db: DB, s: Settings) -> None:
     scheduler.start(s.edition_schedule, tz, lambda: edition.run(db, s), "edition")
 
     def catch_up() -> None:
-        if scheduler.missed(s.fetch_schedule, tz, FETCH.last_started(db)):
+        if scheduler.missed(s.fetch_schedule, tz, fetch.last_started(db)):
             fetch.run(db, s, "start")
         if edition.catch_up_due(db, s):
             edition.run(db, s, "start")
