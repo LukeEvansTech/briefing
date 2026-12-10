@@ -620,9 +620,7 @@ def test_a_day_with_only_customer_stories_is_still_mailed(settings, db):
         BRIEFING_PUBLIC_URL="https://briefing.example.test",
     )
     ids = sorted_items(db, 1)
-    db.run(
-        "UPDATE items SET day = '2026-12-10', customer = 'Cloud Suite' WHERE id = ?", ids[0]
-    )
+    db.run("UPDATE items SET day = '2026-12-10', customer = 'Cloud Suite' WHERE id = ?", ids[0])
     db.run(
         "INSERT INTO days (day, built_at, counts, mail_state)"
         " VALUES ('2026-12-10', '2026-12-10 06:30:00', '{}', '')"
@@ -636,7 +634,7 @@ def test_a_day_with_only_customer_stories_is_still_mailed(settings, db):
 def test_scores_that_are_not_finite_numbers_are_dropped():
     answer = json.loads(
         '{"ranked": [{"id": 1, "score": NaN}, {"id": 2, "score": 1e999},'
-        ' {"id": 3, "score": -Infinity}, {"id": 4, "score": 1' + "0" * 400 + '},'
+        ' {"id": 3, "score": -Infinity}, {"id": 4, "score": 1' + "0" * 400 + "},"
         ' {"id": 5, "score": 42}]}'
     )
     assert edition.scored(answer, {1, 2, 3, 4, 5}) == {5: (42.0, "")}

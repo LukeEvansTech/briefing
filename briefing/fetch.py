@@ -235,7 +235,9 @@ def sort_stage(
         error: str | None = "the model gave no usable answer"
     else:  # an error text, not just the partial flag: the ledger reads only the error
         error = f"{missed} items not sorted" if failed else None
-    ledger.source(db, run_id, SORTING, None if failed and not done else done, error, took, bool(failed))
+    ledger.source(
+        db, run_id, SORTING, None if failed and not done else done, error, took, bool(failed)
+    )
     left = sort.waiting(db, window)
     ledger.source(db, run_id, LEFT, left, None, 0.0, left > 0)
     return left
