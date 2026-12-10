@@ -315,3 +315,20 @@ def test_an_item_link_lands_on_its_page_of_the_day(made):
     assert r.status_code == 303
     assert r.headers["location"] == f"/days/2026-12-10?page=3#item-{last}"
     assert f'href="/days/2026-12-10?item={last}"' in c.get("/search?q=number").text
+
+
+def test_a_search_index_made_after_items_holds_them(settings):
+    from briefing.db import open_db
+
+    s = settings()
+    db = open_db(s.common.db_path)
+    with db.tx() as c:  # a database from before the index existed
+        c.executescript(
+            "DROP TRIGGER items_fts_add; DROP TRIGGER items_fts_del; DROP TRIGGER items_fts_upd;"
+            " DROP TABLE items_fts;"
+        )
+    sid = data.source(db)
+    data.items(db, sid, data.entries(3))
+    db = open_db(s.common.db_path)
+    assert view.search(db, "number", 1)["pg"].total == 3
+    assert sources.delete(db, sid, 1) == "deleted"

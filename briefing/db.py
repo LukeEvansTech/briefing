@@ -126,8 +126,11 @@ def has_fts(db: DB) -> bool:
 def open_db(path: Path) -> DB:
     db = DB(path, SCHEMA, migrate)
     try:
+        new = not has_fts(db)
         with db.tx() as c:
             c.executescript(FTS)
+            if new:  # an index made after items exist starts empty; fill it from them
+                c.execute("INSERT INTO items_fts (items_fts) VALUES ('rebuild')")
     except sqlite3.OperationalError:  # an SQLite without FTS5: search falls back to LIKE
         pass
     return db
