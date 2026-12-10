@@ -67,13 +67,20 @@ class Resp:
         return False
 
 
-def entries(n: int, prefix: str = "Story", text: str = "Invented text.") -> list[Entry]:
+def entries(
+    n: int, prefix: str = "Story", text: str = "Invented text.", dated: bool = True
+) -> list[Entry]:
+    """``n`` entries in feed order, all published now (so ties keep that order), or undated."""
+    from fieldkit import runs
+
+    now = runs.parse(runs.now())
     return [
         Entry(
             guid=f"{prefix}-{k}",
             url=f"https://news.example/{prefix.lower()}/{k}",
             title=f"{prefix} number {k}",
             text=text,
+            published=now.strftime(runs.FORMAT) if dated else None,
         )
         for k in range(n)
     ]

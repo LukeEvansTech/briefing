@@ -16,7 +16,7 @@ from fieldkit import runs
 from fieldkit.db import DB
 
 from . import feeds, models, reddit, sort
-from .config import Settings
+from .config import MAX_AGE_DAYS, Settings
 from .db import FETCH, FETCH_LOCK, write
 from .feeds import Entry, FeedError
 
@@ -71,8 +71,7 @@ class Reader:
         return feeds.parse(got.body, got.url or src["url"]), got.etag, got.modified
 
 
-FIRST_DAYS = 3  # a source's first read keeps only what was published this recently
-FIRST_UNDATED = 20  # or, for entries with no date, this many
+UNDATED = 10  # entries with no date stored from one read, in feed order: their age is unknown
 PER_READ = 60  # new items stored from one read of one source, newest first
 
 
@@ -85,26 +84,19 @@ def newest_first(entries: list[Entry]) -> list[Entry]:
     return dated + [e for e in entries if not e.published]
 
 
-def store(db: DB, source_id: int, entries: list[Entry], first: bool = False) -> tuple[int, str]:
-    """Store what is new, at most ``PER_READ`` a read; on a source's first read only entries
-    from the last few days (undated: the newest few). Returns (how many were stored, a note
-    when a cap left entries out, else ''). An item seen before (same source, same guid) is left
-    as it is."""
+def store(
+    db: DB, source_id: int, entries: list[Entry], max_age_days: int = MAX_AGE_DAYS
+) -> tuple[int, str]:
+    """Store what is new, at most ``PER_READ`` a read: on every read, only entries published in
+    the last ``max_age_days`` (older ones are skipped, never stored, so a read never reaches back
+    into a feed's archive), and at most ``UNDATED`` new entries with no date, in feed order.
+    Returns (how many were stored, a note when a cap left entries out, else ''). An item seen
+    before (same source, same guid) is left as it is."""
     stamp = runs.now()
-    chosen = newest_first(entries)
+    floor = (runs.parse(stamp) - dt.timedelta(days=max_age_days)).strftime(runs.FORMAT)
+    chosen = [e for e in newest_first(entries) if not e.published or e.published >= floor]
     note = ""
-    if first:
-        floor = (runs.parse(stamp) - dt.timedelta(days=FIRST_DAYS)).strftime(runs.FORMAT)
-        recent = [e for e in chosen if e.published and e.published >= floor]
-        undated = [e for e in chosen if not e.published][:FIRST_UNDATED]
-        kept = recent + undated
-        if len(kept) < len(chosen):
-            note = (
-                f"First read kept {len(kept)} of {len(chosen)}: only the last {FIRST_DAYS} days"
-                f" (or the newest {FIRST_UNDATED} undated)."
-            )
-        chosen = kept
-    added = 0
+    added = undated = 0
     with write(db) as c:  # so a delete cannot land between the check and the insert
         if not c.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone():
             return 0, REMOVED
@@ -120,6 +112,10 @@ def store(db: DB, source_id: int, entries: list[Entry], first: bool = False) -> 
                 (source_id, e.guid, e.url, e.title, e.text, e.author, e.published, stamp),
             )
             added += cur.rowcount
+            if not e.published:
+                undated += cur.rowcount
+                if undated >= UNDATED:  # dated ones come first, so nothing newer is lost
+                    break
     return added, note
 
 
@@ -135,7 +131,7 @@ def sources(db: DB, s: Settings, only: int | None = None) -> list[Any]:
 
 
 def read_one(
-    db: DB, reader: Reader, src: Any, dry_run: bool = False
+    db: DB, reader: Reader, src: Any, dry_run: bool = False, max_age_days: int = MAX_AGE_DAYS
 ) -> tuple[int | None, str | None]:
     """Read and store one source; (new items, None), (None, error), or (None, None) when the
     source was deleted while it was read."""
@@ -153,10 +149,7 @@ def read_one(
         return None, why
     if dry_run:
         return len(entries or []), None
-    first = src["last_ok"] is None and not db.one(
-        "SELECT 1 FROM items WHERE source_id = ? LIMIT 1", src["id"]
-    )
-    added, note = store(db, src["id"], entries, first) if entries else (0, "")
+    added, note = store(db, src["id"], entries, max_age_days) if entries else (0, "")
     if note == REMOVED:
         return None, None
     db.run(
@@ -200,7 +193,7 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
         for src in sources(db, s, only):
             began = time.monotonic()
             try:
-                added, error = read_one(db, reader, src)
+                added, error = read_one(db, reader, src, max_age_days=s.max_age_days)
             except Exception as e:  # pylint: disable=broad-exception-caught
                 log.warning("source %s not stored: %s", src["id"], reason(e))
                 added, error = None, reason(e)

@@ -8,8 +8,9 @@ items up and down.
 
 - **Fetch** (hourly): reads every enabled source by conditional GET: RSS 2.0, Atom, RDF and
   JSON Feed, and the top posts of the day from subreddits through Reddit's API. New items are
-  stored for good. A source's first read keeps only the last 3 days (or the newest 20 undated
-  items) and one read stores at most 60 new items; the Sources page notes when a cap was hit.
+  stored for good. Every read keeps only entries published in the last `BRIEFING_MAX_AGE_DAYS`
+  (older ones are skipped, never stored) and at most 10 new undated entries, in feed order; one
+  read stores at most 60 new items, and the Sources page notes when a cap was hit.
   Then the sort model, newest first and at most `BRIEFING_SORT_MAX` items a run, gives each new
   item a section, a story key, the kit entry or customer technology it concerns and whether it
   is urgent.
@@ -60,6 +61,7 @@ To look at the pages with invented data and no network:
 | `BRIEFING_PICKS`                                                   | `25`            | Picks an edition                                                                                             |
 | `BRIEFING_PER_SECTION`                                             | `5`             | Picks a section                                                                                              |
 | `BRIEFING_SORT_MAX`                                                | `600`           | Items sorted a run; the edition first sorts what is left in its own 36 hours, and says how many it could not |
+| `BRIEFING_MAX_AGE_DAYS`                                            | `3`             | Days back an entry may be published and still be stored                                                      |
 | `BRIEFING_LLM_URL`, `BRIEFING_LLM_KEY`                             |                 | An OpenAI-compatible endpoint and its key                                                                    |
 | `BRIEFING_MODEL_SORT`                                              | `self-hosted`   | Model that sorts items                                                                                       |
 | `BRIEFING_MODEL_WRITE`                                             | `claude`        | Model that ranks and summarises                                                                              |
