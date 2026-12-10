@@ -569,3 +569,10 @@ def test_each_candidate_carries_its_own_source_score(db):
     assert "source_scores" not in got
     assert [(c["id"], c["source_score"]) for c in got["candidates"]] == [(ids[0], 5.0), (ids[1], -3.0)]
 
+
+def test_the_summary_prompt_carries_the_profile(settings, db):
+    save_text(db, "profile", "Looks after a fleet of Widgetd routers.", 1)
+    item = {"id": 1, "url": "https://x.example/1", "title": "T", "text": "Body.", "source_title": "S"}
+    model = data.Model(json.dumps({"summary": "Fine."}))
+    edition.summarise(db, model, item, False, lambda _u: "")
+    assert "Looks after a fleet of Widgetd routers." in model.prompts[0]
