@@ -1,0 +1,25 @@
+{%- extends "page.html" -%}
+{%- import "_items.html" as it -%}
+{%- block title %}Today{% endblock -%}
+{%- block main -%}
+{{ it.search_box() }}
+{%- if not page %}
+{{ p.empty("No edition yet", "The first edition is built at the next morning run, or with Build today's edition on Runs.", "Open Runs", "/runs/editions") }}
+{%- else %}
+{% call p.page_head("Today", level=1, sub=(day.day | dayname) ~ " · " ~ (day.mail_state or "not mailed")) %}
+  <a class="btn" href="/days/{{ day.day }}">Everything that day</a>
+{% endcall %}
+{%- if not page.lead %}
+{{ p.empty("Nothing picked", day.mail_state or "This edition had no stories.") }}
+{%- else %}
+<section class="panel">{{ p.panel_head("Lead story") }}{{ it.row(page.lead, here, lead=true) }}</section>
+{%- endif %}
+{{ it.group("For your customers", page.customers, here) }}
+{%- set tags = {} %}{% for i in page.kit if i.urgent %}{% set _ = tags.update({i.id: "Would have alerted"}) %}{% endfor %}
+{{ it.group("Affects your kit", page.kit, here, tags) }}
+{%- for slug, label, members in page.sections %}
+{{ it.group(label, members, here) }}
+{%- endfor %}
+<p class="muted">{{ p.count(page.rest, "more item", "more items") }} on <a href="/days/{{ day.day }}">the day page</a>.</p>
+{%- endif %}
+{%- endblock -%}

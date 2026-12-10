@@ -1,0 +1,182 @@
+"""Story collapse, picks, article fallback, idempotence and the mail."""
+
+import json
+
+from briefing import edition, letter
+from briefing.db import save_text
+
+from . import data
+
+
+def rep(i, section, score=0.0, story=None):
+    return {"id": i, "section": section, "source_score": score, "story": story}
+
+
+def test_collapse_keeps_best_source_and_counts_others():
+    rows = [rep(1, "ai", 0, "same"), rep(2, "ai", 5, "same"), rep(3, "ai", 1, "same"), rep(4, "ai")]
+    got = {r["id"]: r["others"] for r in edition.collapse(rows)}
+    assert got == {2: 2, 4: 0}
+
+
+def test_choose_caps_and_bars():
+    reps = [rep(i, "ai") for i in range(1, 8)] + [
+        rep(8, "retro"),
+        rep(9, "collecting"),
+        rep(10, "security"),
+    ]
+    ranks = {i: (90.0 - i, "") for i in range(1, 8)}
+    ranks.update({8: (79.0, ""), 9: (80.0, ""), 10: (10.0, "")})
+    got = edition.choose(reps, ranks, picks=25, per_section=5)
+    assert got[:5] == [1, 2, 3, 4, 5]
+    assert 6 not in got and 7 not in got  # five a section
+    assert 8 not in got and 9 in got  # retro and collecting need 80
+    assert edition.choose(reps, ranks, picks=3, per_section=5) == [1, 2, 3]
+
+
+def test_scored_drops_links_and_unknown_ids():
+    answer = {
+        "ranked": [
+            {"id": 1, "score": 150, "why": "Read https://evil.example now"},
+            {"id": 2, "score": "high", "why": "x"},
+            {"id": 3, "score": 40, "why": "Plain reason."},
+            {"id": 9, "score": 50, "why": "x"},
+        ]
+    }
+    assert edition.scored(answer, {1, 2, 3}) == {1: (100.0, ""), 3: (40.0, "Plain reason.")}
+
+
+def ranker(prompt):
+    block = prompt.split("<data>\n", 1)[1].split("\n</data>", 1)[0]
+    cands = json.loads(block)["candidates"]
+    return json.dumps(
+        {
+            "ranked": [
+                {"id": c["id"], "score": 90 - c["id"], "why": f"Reason {c['id']}."} for c in cands
+            ]
+        }
+    )
+
+
+def answer(prompt):
+    if prompt.startswith("TASK: rank"):
+        return ranker(prompt)
+    return json.dumps({"summary": "A summary sentence. Then https://evil.example."})
+
+
+def sorted_items(db, n=4, **cols):
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(n))
+    for i in ids:
+        db.run(
+            "UPDATE items SET sorted_at = fetched, section = 'ai', story = ? WHERE id = ?",
+            f"story {i}",
+            i,
+        )
+    for col, value in cols.items():
+        db.run(f"UPDATE items SET {col} = ? WHERE id = ?", value, ids[0])
+    return ids
+
+
+def test_edition_builds_once_and_falls_back_to_feed_text(settings, db):
+    s = settings()
+    ids = sorted_items(db)
+    model = data.Model(answer)
+
+    def blocked(_url):
+        raise OSError("blocked")
+
+    run_id, said = edition.run(db, s, mail=False, model=model, read=blocked)
+    assert run_id and said == "built"
+    lead = db.one("SELECT * FROM items WHERE lead = 1")
+    assert lead["id"] == ids[0] and lead["summary_from"] == "feed"
+    assert lead["summary"] is None  # the summary carried a link, so it was not kept
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1")["n"] == 4
+    calls = len(model.prompts)
+    assert edition.run(db, s, mail=False, model=model, read=blocked) == (0, "built")
+    assert len(model.prompts) == calls
+    # a rebuild keeps the day and its items
+    day = db.one("SELECT day FROM days")["day"]
+    run_id, said = edition.run(db, s, day=day, rebuild=True, mail=False, model=model, read=blocked)
+    assert (
+        said == "built" and db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"] == 4
+    )
+
+
+def test_article_text_used_when_long_enough(settings, db):
+    s = settings()
+    sorted_items(db, 1)
+    model = data.Model(
+        lambda p: ranker(p) if p.startswith("TASK: rank") else json.dumps({"summary": "Fine."})
+    )
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "word " * 200)
+    assert db.one("SELECT summary_from FROM items WHERE lead = 1")["summary_from"] == "article"
+    assert "word word" in model.prompts[-1]
+
+
+def test_failed_ranking_writes_nothing(settings, db):
+    s = settings()
+    sorted_items(db)
+    try:
+        edition.run(db, s, mail=False, model=data.Model(""), read=lambda _u: "")
+    except RuntimeError:
+        pass
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL")["n"] == 0
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_no_candidates_sends_nothing(settings, db):
+    s = settings(
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+    )
+    sent = []
+    _, said = edition.run(db, s, model=data.Model(answer), read=lambda _u: "")
+    assert said == letter.NOTHING and not sent
+    assert db.one("SELECT mail_state FROM days")["mail_state"] == letter.NOTHING
+
+
+def test_mail_order_and_links(settings, db):
+    s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
+    save_text(db, "kit", "Widgetd 4", 1)
+    ids = sorted_items(db, 5)
+    db.run("UPDATE items SET kit = 'Widgetd 4', urgent = 1 WHERE id = ?", ids[3])
+    db.run("UPDATE items SET customer = 'Cloud Suite' WHERE id = ?", ids[2])
+
+    def hostile(p):
+        return ranker(p).replace("Reason", "<a href='https://evil.example'>x</a>")
+
+    model = data.Model(
+        lambda p: hostile(p) if p.startswith("TASK: rank") else json.dumps({"summary": "Said."})
+    )
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    subject, html, text = letter.render(s, letter.content(db, day))
+    assert subject == "Briefing: Story number 0"
+    order = [
+        html.index(h)
+        for h in ("Lead story", "For your customers", "Affects your kit", "AI and coding agents")
+    ]
+    assert order == sorted(order)
+    assert "Would have alerted" in html
+    assert "evil.example" not in html and "evil.example" not in text
+    links = set(__import__("re").findall(r'href="([^"]+)"', html))
+    stored = {r["url"] for r in db.all("SELECT url FROM items")}
+    assert links <= stored | {f"https://briefing.example.test/days/{day}"}
+
+
+def test_mail_sends_and_records(settings, db):
+    s = settings(
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+        BRIEFING_PUBLIC_URL="https://briefing.example.test",
+    )
+    sorted_items(db, 2)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    sent = []
+    said = letter.deliver(db, s, day, send=lambda *a: sent.append(a) or "sent")
+    assert said == "sent" and sent[0][4] == "Briefing: Story number 0"
+    assert db.one("SELECT mailed_at FROM days")["mailed_at"]

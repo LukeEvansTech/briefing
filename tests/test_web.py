@@ -1,0 +1,228 @@
+"""Pages, forms and the host guard."""
+
+import json
+
+from briefing import edition, sources
+
+from . import data
+from .conftest import HOST
+
+ORIGIN = {"Origin": f"https://{HOST}"}
+
+
+def built(db, settings):
+    sid = data.source(db, "Example News")
+    ids = data.items(db, sid, data.entries(3))
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai'")
+
+    def answer(p):
+        if p.startswith("TASK: rank"):
+            return json.dumps(
+                {"ranked": [{"id": i, "score": 90 - i, "why": f"Why {i}."} for i in ids]}
+            )
+        return json.dumps({"summary": "A summary."})
+
+    edition.run(db, settings, mail=False, model=data.Model(answer), read=lambda _u: "")
+    return sid, ids
+
+
+def test_pages_answer(made):
+    c, db, s = made
+    built(db, s)
+    day = db.one("SELECT day FROM days")["day"]
+    for path in (
+        "/",
+        "/days",
+        f"/days/{day}",
+        f"/days/{day}?picks=1&section=ai",
+        "/sources",
+        "/profile",
+        "/runs",
+        "/runs/editions",
+        "/search?q=story",
+        "/health",
+        "/metrics",
+        "/api/v1/status",
+        "/api/v1/runs",
+    ):
+        r = c.get(path)
+        assert r.status_code == 200, path
+    assert "Story number 0" in c.get("/").text
+    assert c.get("/days/2001-01-01", headers={"Accept": "text/html"}).status_code == 404
+    assert "briefing_items_total 3" in c.get("/metrics").text
+
+
+def test_host_guard(made):
+    c, _db, _s = made
+    assert c.get("/", headers={"Host": "elsewhere.example"}).status_code == 400
+    assert c.get("/health", headers={"Host": "elsewhere.example"}).status_code == 200
+
+
+def test_closed_by_default(settings):
+    from briefing.db import open_db
+    from briefing.web import create_app
+    from fastapi.testclient import TestClient
+
+    s = settings()
+    c = TestClient(create_app(s, open_db(s.common.db_path)), base_url=f"https://{HOST}")
+    assert c.get("/").status_code == 400
+
+
+def test_cross_site_write_refused(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    r = c.post(
+        f"/items/{ids[0]}/vote",
+        data={"vote": 1, "version": 1},
+        headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+    )
+    assert r.status_code == 403
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 0
+
+
+def test_vote_form_and_stale_form(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    v = db.one("SELECT version FROM items WHERE id = ?", ids[0])["version"]
+    r = c.post(
+        f"/items/{ids[0]}/vote",
+        data={"vote": 1, "version": v, "back": "/"},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == f"/?note=saved#item-{ids[0]}"
+    assert 'aria-pressed="true"' in c.get("/").text
+    r = c.post(
+        f"/items/{ids[0]}/vote",
+        data={"vote": -1, "version": v, "back": "https://evil.example/"},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert r.headers["location"].startswith("/?note=stale")
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 1
+
+
+def test_profile_save_and_stale(made):
+    c, db, _s = made
+    r = c.post(
+        "/profile/kit",
+        data={"value": "Widgetd 4\r\nExample Router", "version": 1},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=saved" in r.headers["location"]
+    r = c.post(
+        "/profile/kit",
+        data={"value": "Other", "version": 1},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=stale" in r.headers["location"]
+    assert db.get("kit", {})["text"] == "Widgetd 4\nExample Router"
+
+
+def test_source_add_edit_delete(made, monkeypatch):
+    c, db, _s = made
+    from briefing import fetch
+
+    monkeypatch.setattr(fetch.Reader, "read", lambda self, src: (data.entries(1), None, None))
+    r = c.post(
+        "/sources",
+        data={
+            "kind": "rss",
+            "title": "Feed",
+            "url": "https://user:pw@feed.example/rss?key=k",
+            "section": "ai",
+            "limit": "5",
+        },
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    page = c.get("/sources").text
+    assert "https://feed.example/rss" in page and "pw@" not in page and "key=k" not in page
+    row = db.one("SELECT * FROM sources")
+    r = c.post(
+        f"/sources/{row['id']}/edit",
+        data={"section": "home", "limit": 7, "version": row["version"]},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=saved" in r.headers["location"]
+    r = c.post(
+        f"/sources/{row['id']}/enabled",
+        data={"enabled": 0, "version": row["version"]},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=stale" in r.headers["location"]
+    assert db.one("SELECT enabled FROM sources")["enabled"] == 1
+    v = db.one("SELECT version FROM sources")["version"]
+    c.post(f"/sources/{row['id']}/delete", data={"version": v}, headers=ORIGIN)
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_unreadable_source_not_added(made, monkeypatch):
+    c, db, _s = made
+    from briefing import fetch
+    from briefing.feeds import FeedError
+
+    def fails(self, src):
+        raise FeedError("HTTP 404")
+
+    monkeypatch.setattr(fetch.Reader, "read", fails)
+    r = c.post(
+        "/sources",
+        data={"kind": "rss", "url": "https://feed.example/rss", "section": "ai"},
+        headers=ORIGIN,
+    )
+    assert "It could not be read: HTTP 404." in r.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_change_writes_only_changed_fields(db):
+    sid = data.source(db)
+    row = db.one("SELECT * FROM sources WHERE id = ?", sid)
+    assert sources.change(db, sid, row["version"], {"section": row["section"]}) == "unchanged"
+    assert db.one("SELECT version FROM sources")["version"] == row["version"]
+
+
+def test_seed_twice(db, tmp_path):
+    seed = tmp_path / "seed.json"
+    seed.write_text(
+        json.dumps(
+            {
+                "profile": "An invented reader.",
+                "kit": ["Widgetd 4"],
+                "customer": ["Cloud Suite"],
+                "sources": [
+                    {
+                        "kind": "rss",
+                        "title": "One",
+                        "url": "https://one.example/feed",
+                        "section": "ai",
+                    },
+                    {
+                        "kind": "reddit",
+                        "title": "Sub",
+                        "url": "r/example",
+                        "section": "home",
+                        "limit": 3,
+                    },
+                    {"kind": "rss", "title": "Bad", "url": "ftp://bad.example", "section": "ai"},
+                ],
+            }
+        )
+    )
+    said = sources.seed(db, seed)
+    assert "One: added" in said and any(s.startswith("skipped") for s in said)
+    db.run("UPDATE sources SET enabled = 0, score = 4 WHERE title = 'One'")
+    db.run("UPDATE kv SET value = json_object('text', 'Mine', 'version', 9) WHERE key = 'profile'")
+    said = sources.seed(db, seed)
+    assert "profile: kept (already written)" in said and "One: unchanged" in said
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 2
+    one = db.one("SELECT * FROM sources WHERE title = 'One'")
+    assert one["enabled"] == 0 and one["score"] == 4
+    assert db.get("profile", {})["text"] == "Mine"
+    sources.seed(db, seed, replace=True)
+    assert db.get("profile", {})["text"] == "An invented reader."

@@ -1,0 +1,209 @@
+"""The hourly job: read every enabled source, store new items, then sort them.
+
+A source that fails keeps its last error and a count of failures in a row; what it stored
+before stays. The run is partial when some sources failed and failed when all did. Each source
+is a row of the run in the ledger, and sorting is one more.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import time
+from typing import Any
+
+from fieldkit import runs
+from fieldkit.db import DB
+
+from . import feeds, models, reddit, sort
+from .config import Settings
+from .db import FETCH, FETCH_LOCK
+from .feeds import Entry, FeedError
+
+log = logging.getLogger(__name__)
+SORTING = "sorting"
+DELIVERED = "status IN ('success', 'partial')"
+
+
+def reason(e: Exception) -> str:
+    """A failure safe to store: FeedError text is written by this app; anything else is named
+    by its type alone, because its text can carry a URL or a key."""
+    return str(e)[:200] if isinstance(e, FeedError) else type(e).__name__
+
+
+class Reader:
+    """What reads one source: a feed by conditional GET, or Reddit's top posts."""
+
+    def __init__(self, s: Settings, opener: Any = None, transport: Any = None) -> None:
+        self.s = s
+        self.opener = opener
+        self.reddit: reddit.Reddit | None = None
+        if s.reddit_on:
+            kw = {"transport": transport} if transport else {}
+            self.reddit = reddit.Reddit(s.reddit_id, s.reddit_secret, s.reddit_refresh, **kw)
+
+    def read(self, src: Any) -> tuple[list[Entry] | None, str | None, str | None]:
+        """(entries or None when unchanged, etag, modified)."""
+        if src["kind"] == "reddit":
+            if self.reddit is None:
+                raise FeedError("Reddit credentials are not set")
+            return self.reddit.top(reddit.subreddit(src["url"]), src["limit_n"]), None, None
+        kw = {"opener": self.opener} if self.opener else {}
+        got = feeds.fetch(src["url"], src["etag"], src["modified"], **kw)
+        if got.body is None:
+            return None, got.etag, got.modified
+        return feeds.parse(got.body, src["url"]), got.etag, got.modified
+
+
+FIRST_DAYS = 3  # a source's first read keeps only what was published this recently
+FIRST_UNDATED = 20  # or, for entries with no date, this many
+PER_READ = 60  # new items stored from one read of one source, newest first
+
+
+def newest_first(entries: list[Entry]) -> list[Entry]:
+    """Dated entries newest first, then undated ones in the feed's own order (feeds list
+    newest first)."""
+    dated = sorted(
+        (e for e in entries if e.published), key=lambda e: e.published or "", reverse=True
+    )
+    return dated + [e for e in entries if not e.published]
+
+
+def store(db: DB, source_id: int, entries: list[Entry], first: bool = False) -> tuple[int, str]:
+    """Store what is new, at most ``PER_READ`` a read; on a source's first read only entries
+    from the last few days (undated: the newest few). Returns (how many were stored, a note
+    when a cap left entries out, else ''). An item seen before (same source, same guid) is left
+    as it is."""
+    stamp = runs.now()
+    chosen = newest_first(entries)
+    note = ""
+    if first:
+        floor = (runs.parse(stamp) - dt.timedelta(days=FIRST_DAYS)).strftime(runs.FORMAT)
+        recent = [e for e in chosen if e.published and e.published >= floor]
+        undated = [e for e in chosen if not e.published][:FIRST_UNDATED]
+        kept = recent + undated
+        if len(kept) < len(chosen):
+            note = (
+                f"First read kept {len(kept)} of {len(chosen)}: only the last {FIRST_DAYS} days"
+                f" (or the newest {FIRST_UNDATED} undated)."
+            )
+        chosen = kept
+    added = 0
+    with db.tx() as c:
+        for e in chosen:
+            if added >= PER_READ:
+                note = (
+                    f"Stored the newest {PER_READ} new items of this read; the rest were left out."
+                )
+                break
+            cur = c.execute(
+                "INSERT OR IGNORE INTO items (source_id, guid, url, title, text, author,"
+                " published, fetched) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (source_id, e.guid, e.url, e.title, e.text, e.author, e.published, stamp),
+            )
+            added += cur.rowcount
+    return added, note
+
+
+def sources(db: DB, s: Settings, only: int | None = None) -> list[Any]:
+    """The sources a fetch reads: enabled ones, or the one asked for. Reddit sources are left
+    out while Reddit has no credentials (the Sources page says so)."""
+    rows = db.all(
+        "SELECT * FROM sources WHERE (? IS NULL AND enabled = 1) OR id = ? ORDER BY id",
+        only,
+        only,
+    )
+    return [r for r in rows if r["kind"] != "reddit" or s.reddit_on]
+
+
+def read_one(
+    db: DB, reader: Reader, src: Any, dry_run: bool = False
+) -> tuple[int | None, str | None]:
+    """Read and store one source; (new items, None) or (None, error)."""
+    try:
+        entries, etag, modified = reader.read(src)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        why = reason(e)
+        log.warning("source %s not read: %s", src["id"], why)
+        if not dry_run:
+            db.run(
+                "UPDATE sources SET last_error = ?, fail_count = fail_count + 1 WHERE id = ?",
+                why,
+                src["id"],
+            )
+        return None, why
+    if dry_run:
+        return len(entries or []), None
+    first = src["last_ok"] is None and not db.one(
+        "SELECT 1 FROM items WHERE source_id = ? LIMIT 1", src["id"]
+    )
+    added, note = store(db, src["id"], entries, first) if entries else (0, "")
+    db.run(
+        "UPDATE sources SET etag = ?, modified = ?, last_ok = ?, last_error = NULL,"
+        " fail_count = 0, capped = CASE WHEN ? != '' THEN ? ELSE capped END WHERE id = ?",
+        etag,
+        modified,
+        runs.now(),
+        note,
+        f"{runs.now()} {note}",
+        src["id"],
+    )
+    return added, None
+
+
+def run(
+    db: DB,
+    s: Settings,
+    trigger: str = "schedule",
+    only: int | None = None,
+    reader: Reader | None = None,
+    sort_model: Any = None,
+) -> int:
+    """One fetch; its id in the ledger, or 0 when another fetch holds the lock."""
+    with FETCH.only(db, FETCH_LOCK) as mine:
+        if not mine:
+            return 0
+        FETCH.mark_interrupted(db)  # holding the lock, so nothing marked running is alive
+        return _run(db, s, trigger, only, reader or Reader(s), sort_model)
+
+
+def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
+    """A fetch in the background, for "Fetch now"."""
+    return runs.begin(db, lambda t: run(db, s, t) > 0, trigger, name=FETCH_LOCK)
+
+
+def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, model: Any) -> int:
+    run_id = FETCH.start(db, trigger)
+    try:
+        read_any = tried = False
+        for src in sources(db, s, only):
+            began = time.monotonic()
+            added, error = read_one(db, reader, src)
+            name = f"{src['title']} (#{src['id']})"
+            FETCH.source(db, run_id, name, added, error, time.monotonic() - began)
+            tried, read_any = True, read_any or error is None
+        if s.llm_on:
+            began = time.monotonic()
+            done, failed = sort.run(db, model or models.sorter(s))
+            error = "the model gave no usable answer" if failed and not done else None
+            took = time.monotonic() - began
+            FETCH.source(db, run_id, SORTING, None if error else done, error, took, bool(failed))
+        # Sorting what was stored before does not make a fetch in which every source failed
+        # any less failed.
+        FETCH.finish(db, run_id, status="failed" if tried and not read_any else None)
+    except Exception as e:
+        FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
+        raise
+    return run_id
+
+
+def dry_run(
+    db: DB, s: Settings, only: int | None = None, reader: Reader | None = None
+) -> list[str]:
+    """What a fetch would read, without storing anything."""
+    use = reader or Reader(s)
+    out = []
+    for src in sources(db, s, only):
+        n, error = read_one(db, use, src, dry_run=True)
+        out.append(f"{src['title']}: {'FAILED (' + error + ')' if error else f'{n} entries'}")
+    return out

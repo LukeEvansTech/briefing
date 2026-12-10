@@ -1,0 +1,15 @@
+{%- extends "page.html" -%}
+{%- import "_items.html" as it -%}
+{%- block title %}Search{% endblock -%}
+{%- block main -%}
+{{ it.search_box(q) }}
+{{ p.page_head("Search", pg.total, "item", level=1, sep=true) }}
+{%- if items %}
+<section class="panel">{% for i in items %}{{ it.row(i, here, day_link=true) }}{% endfor %}</section>
+{{ p.pager(pg, "/search", {"q": q}, "items") }}
+{%- elif q %}
+{{ p.empty("Nothing found", "No stored item holds every one of those words.") }}
+{%- else %}
+{{ p.empty("Search everything", "Every item ever fetched is kept: type words to find them.") }}
+{%- endif %}
+{%- endblock -%}

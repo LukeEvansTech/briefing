@@ -1,0 +1,13 @@
+{#- The shared Runs page for both jobs, with their own buttons and a link between them. -#}
+{%- extends "fieldkit_runs.html" -%}
+{%- block before -%}
+<div class="row">
+  {%- if other == "editions" %}
+  <form class="inline" method="post" action="/runs/now"><button class="btn primary" type="submit"{{ " disabled" if running }}>Fetch now</button></form>
+  <a class="btn" href="/runs/editions">Editions</a>
+  {%- else %}
+  <form class="inline" method="post" action="/runs/editions/now"><button class="btn primary" type="submit"{{ " disabled" if running }}>Build today's edition</button></form>
+  <a class="btn" href="/runs">Fetches</a>
+  {%- endif %}
+</div>
+{%- endblock -%}

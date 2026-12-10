@@ -1,0 +1,24 @@
+{%- extends "page.html" -%}
+{%- import "_items.html" as it -%}
+{%- block title %}{{ (day.day | dayname) }}{% endblock -%}
+{%- block main -%}
+{{ it.search_box() }}
+{{ p.page_head((day.day | dayname), pg.total, "item", level=1, sep=true, crumbs=[("Days", "/days")], sub=(day.mail_state or "not mailed")) }}
+<form class="panel filters" method="get" action="/days/{{ day.day }}">
+  {{ p.select("section", "Section", sections, query.get("section", ""), blank="All sections") }}
+  {{ p.select("source", "Source", sources, query.get("source", ""), blank="All sources") }}
+  {{ p.check("picks", "Picks only", query.get("picks")) }}
+  {{ p.check("unvoted", "Not voted on", query.get("unvoted")) }}
+  {{ p.buttons("/days/" ~ day.day if query else "") }}
+</form>
+{%- if groups %}
+{%- for label, members in groups %}
+{{ it.group(label, members, here) }}
+{%- endfor %}
+{{ p.pager(pg, "/days/" ~ day.day, query, "items") }}
+{%- elif query %}
+{{ p.empty("Nothing matches", "No item that day meets these filters.", "Show all", "/days/" ~ day.day) }}
+{%- else %}
+{{ p.empty("Nothing that day", "This edition had no items.") }}
+{%- endif %}
+{%- endblock -%}

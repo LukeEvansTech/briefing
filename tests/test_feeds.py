@@ -1,0 +1,181 @@
+"""Feed parsing in four formats, conditional GET, a failing source and the read caps."""
+
+import urllib.error
+
+import pytest
+from briefing import feeds, fetch
+from briefing.feeds import FeedError
+
+from . import data
+
+
+def test_rss_keeps_web_links_and_plain_text():
+    got = feeds.parse(data.RSS, "https://news.example/feed")
+    assert len(got) == 1  # the javascript: link is dropped
+    e = got[0]
+    assert e.title == "Widgetd 4.2 fixes a critical flaw & more"
+    assert e.text == "Widgetd 4.2 is out."
+    assert e.author == "A. Writer"
+    assert e.published == "2026-12-09 07:00:00"  # +0100 moved to UTC
+
+
+def test_atom_resolves_relative_links():
+    (e,) = feeds.parse(data.ATOM, "https://atom.example/feed.xml")
+    assert e.url == "https://atom.example/posts/2"
+    assert e.guid == "urn:example:2" and e.author == "B. Author"
+    assert e.published == "2026-12-09 07:30:00"
+
+
+def test_rdf():
+    (e,) = feeds.parse(data.RDF, "https://rdf.example/")
+    assert e.url == "https://rdf.example/3" and e.guid == "https://rdf.example/3"
+    assert e.published == "2026-12-09 06:00:00"
+
+
+def test_json_feed_drops_script_and_linkless_items():
+    (e,) = feeds.parse(data.JSONFEED, "https://json.example/")
+    assert e.text == "Hello world"
+    assert e.author == "C. Poster"
+
+
+@pytest.mark.parametrize("body", [b"<html><body>hi</body></html>", b"not xml", b'{"a": 1}'])
+def test_not_a_feed(body):
+    with pytest.raises(FeedError):
+        feeds.parse(body)
+
+
+def test_entities_refused():
+    body = b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]><rss><channel></channel></rss>'
+    with pytest.raises(FeedError):
+        feeds.parse(body)
+
+
+def test_conditional_get_sends_validators_and_reads_304():
+    sent = {}
+
+    def opener(req, _timeout):
+        sent.update(req.headers)
+        raise urllib.error.HTTPError(req.full_url, 304, "Not Modified", {}, None)
+
+    got = feeds.fetch("https://news.example/feed", '"v1"', "Wed, 09 Dec 2026 08:00:00 GMT", opener)
+    assert got.body is None and got.etag == '"v1"'
+    assert sent["If-none-match"] == '"v1"'
+    assert sent["If-modified-since"] == "Wed, 09 Dec 2026 08:00:00 GMT"
+
+
+def test_fetch_keeps_new_validators():
+    def opener(_req, _timeout):
+        return data.Resp(data.RSS, {"ETag": '"v2"', "Last-Modified": "Thu"})
+
+    got = feeds.fetch("https://news.example/feed", opener=opener)
+    assert got.body == data.RSS and got.etag == '"v2"' and got.modified == "Thu"
+
+
+def test_fetch_refuses_other_schemes():
+    with pytest.raises(FeedError):
+        feeds.fetch("file:///etc/passwd")
+
+
+def test_error_text_never_carries_the_address():
+    def opener(req, _t):
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, None)
+
+    with pytest.raises(FeedError) as e:
+        feeds.fetch("https://news.example/feed?key=secretvalue", opener=opener)
+    assert str(e.value) == "HTTP 403"
+
+
+class Failing:
+    def read(self, _src):
+        raise FeedError("HTTP 500")
+
+
+class Fine:
+    def __init__(self, made):
+        self.made = made
+
+    def read(self, _src):
+        return self.made, '"e"', None
+
+
+def test_failing_source_keeps_its_error_and_count(settings, db):
+    s = settings()
+    sid = data.source(db)
+    for _ in range(2):
+        fetch.run(db, s, reader=Failing())
+    row = db.one("SELECT * FROM sources WHERE id = ?", sid)
+    assert row["last_error"] == "HTTP 500" and row["fail_count"] == 2
+    run = db.one("SELECT * FROM fetch_runs ORDER BY id DESC LIMIT 1")
+    assert run["status"] == "failed"
+    fetch.run(db, s, reader=Fine(data.entries(2)))
+    row = db.one("SELECT * FROM sources WHERE id = ?", sid)
+    assert row["last_error"] is None and row["fail_count"] == 0 and row["etag"] == '"e"'
+
+
+def test_partial_when_one_of_two_fails(settings, db):
+    s = settings()
+    data.source(db)
+    data.source(db, "Other", "https://other.example/feed")
+
+    class Half:
+        def read(self, src):
+            if src["id"] == 1:
+                raise FeedError("HTTP 500")
+            return data.entries(1), None, None
+
+    fetch.run(db, s, reader=Half())
+    assert db.one("SELECT status FROM fetch_runs")["status"] == "partial"
+
+
+def test_items_are_not_stored_twice(settings, db):
+    s = settings()
+    data.source(db)
+    fetch.run(db, s, reader=Fine(data.entries(3)))
+    fetch.run(db, s, reader=Fine(data.entries(3)))
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 3
+
+
+def dated(n, days_ago):
+    import datetime as dt
+
+    from fieldkit import runs
+
+    out = data.entries(n, prefix=f"D{days_ago}")
+    at = (runs.parse(runs.now()) - dt.timedelta(days=days_ago)).strftime(runs.FORMAT)
+    for e in out:
+        e.published = at
+    return out
+
+
+def test_first_read_keeps_only_recent_items(settings, db):
+    s = settings()
+    sid = data.source(db)
+    fetch.run(db, s, reader=Fine(dated(4, 1) + dated(10, 30) + data.entries(25, "Undated")))
+    n = db.one("SELECT COUNT(*) AS n FROM items")["n"]
+    assert n == 4 + fetch.FIRST_UNDATED
+    assert (
+        "First read kept 24 of 39"
+        in db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"]
+    )
+    # later reads take older items too
+    fetch.run(db, s, reader=Fine(dated(2, 30)))
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == n + 2
+
+
+def test_one_read_stores_at_most_sixty_newest_first(settings, db):
+    s = settings()
+    sid = data.source(db)
+    fetch.store(db, sid, data.entries(1, "Old"))  # not a first read any more
+    fetch.run(db, s, reader=Fine(dated(70, 1) + dated(5, 0)))
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 1 + fetch.PER_READ
+    # the five newest were among those stored
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE guid LIKE 'D0-%'")["n"] == 5
+    assert "newest 60" in db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"]
+
+
+def test_article_text_prefers_the_article():
+    page = (
+        b"<html><nav><p>Menu</p></nav><p>Outside</p><article><h1>Head</h1><p>One.</p>"
+        b"<script>x()</script><p>Two.</p></article></html>"
+    )
+    assert feeds.article_text(page) == "Head\n\nOne.\n\nTwo."

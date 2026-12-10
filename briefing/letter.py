@@ -1,0 +1,163 @@
+"""The day as the mail and the Today page show it, and the mail itself.
+
+Order: the lead story; "For your customers"; "Affects your kit" (when any); the picks by
+section in the fixed order; a link to the day page with a count of everything else. Every link
+is an item's own stored address or a page of this app: nothing a model wrote is ever a link.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from fieldkit import design, mail, runs
+from fieldkit.db import DB
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from .config import LABELS, SLUGS, Settings
+
+IDENTITY = "briefing"  # the row in fieldkit's identities.json; one place to change it
+NOTHING = "nothing to send: no new items"
+CUSTOMERS_MAX = 8
+ENV = Environment(
+    loader=FileSystemLoader([Path(__file__).parent / "templates", design.PATH]),
+    autoescape=select_autoescape(["html"]),
+)
+FIRST = re.compile(r"(.+?[.!?])(\s|$)")
+
+ITEM_SQL = (
+    "SELECT i.*, s.title AS source_title,"
+    " (SELECT COUNT(*) FROM items o WHERE o.day = i.day AND o.story = i.story"
+    "  AND o.id != i.id) AS others"
+    " FROM items i JOIN sources s ON s.id = i.source_id"
+)
+
+
+def first_sentence(text: str) -> str:
+    m = FIRST.match(text or "")
+    return (m.group(1) if m else (text or ""))[:300]
+
+
+def _item(r: Any) -> dict:
+    d = dict(r)
+    d["when"] = d["published"] or d["fetched"]
+    d["section_label"] = LABELS.get(d["section"] or "other", LABELS["other"])
+    d["line"] = d["summary"] or d["why"] or first_sentence(d["text"])
+    return d
+
+
+def content(db: DB, day: str) -> dict:
+    """Everything the mail and the Today page draw for one day."""
+    picks = [
+        _item(r)
+        for r in db.all(
+            f"{ITEM_SQL} WHERE i.day = ? AND i.pick = 1 ORDER BY i.rank DESC, i.id", day
+        )
+    ]
+    lead = next((p for p in picks if p["lead"]), None)
+    seen = {lead["id"]} if lead else set()  # an item shows once, in the first group it fits
+    customers = [
+        _item(r)
+        for r in db.all(
+            f"{ITEM_SQL} WHERE i.day = ? AND i.customer IS NOT NULL"
+            " ORDER BY COALESCE(i.published, i.fetched) DESC, i.id DESC",
+            day,
+        )
+        if r["id"] not in seen
+    ][:CUSTOMERS_MAX]
+    seen |= {c["id"] for c in customers}
+    kit = [
+        _item(r)
+        for r in db.all(
+            f"{ITEM_SQL} WHERE i.day = ? AND i.kit IS NOT NULL"
+            " ORDER BY i.urgent DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
+            day,
+        )
+        if r["id"] not in seen
+    ]
+    seen |= {k["id"] for k in kit}
+    order = {slug: n for n, slug in enumerate(SLUGS)}
+    sections = []
+    for slug in SLUGS:
+        members = [p for p in picks if (p["section"] or "other") == slug and p["id"] not in seen]
+        if members:
+            sections.append((slug, LABELS[slug], members))
+    shown = {p["id"] for p in picks} | {c["id"] for c in customers} | {k["id"] for k in kit}
+    total = db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"]
+    return {
+        "day": day,
+        "lead": lead,
+        "customers": customers,
+        "kit": kit,
+        "sections": sorted(sections, key=lambda s: order[s[0]]),
+        "rest": total - len(shown),
+        "total": total,
+    }
+
+
+def render(s: Settings, page: dict) -> tuple[str, str, str]:
+    """(subject, html, text) of the day's mail."""
+    lead = page["lead"]
+    subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
+    when = dt.date.fromisoformat(page["day"])
+    ctx = {
+        **page,
+        "d": design.mail(IDENTITY),
+        "subject": subject,
+        "date": f"{when:%a} {when.day} {when:%b %Y}",
+        "day_link": s.common.link(f"/days/{page['day']}"),
+    }
+    html = ENV.get_template("mail.html").render(**ctx)
+    lines = [subject, ""]
+    if lead:
+        lines += ["Lead story", f"{lead['title']}  {lead['url']}", lead["line"], ""]
+    for title, group in (
+        ("For your customers", page["customers"]),
+        ("Affects your kit", page["kit"]),
+    ):
+        if group:
+            lines.append(title)
+            lines += [f"- {i['title']}  {i['url']}" for i in group]
+            lines.append("")
+    for _, label, members in page["sections"]:
+        lines.append(label)
+        lines += [f"- {i['title']}  {i['url']}" for i in members]
+        lines.append("")
+    lines.append(f"{page['rest']} more on the day page: {ctx['day_link']}")
+    return subject, html, "\n".join(lines)
+
+
+def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
+    """Mail the day; its state (``sent``, ``off``, ``failed: ...`` or nothing to send),
+    recorded on the day."""
+    page = content(db, day)
+    if page["lead"] is None:
+        state = NOTHING
+    elif not s.common.mail_on:
+        state = "off"
+    else:
+        c = s.common
+        subject, html, text = render(s, page)
+        state = send(
+            c.smtp_host, c.smtp_port, c.mail_from, c.mail_to, subject, html, text, None, "Briefing"
+        )
+    db.run(
+        "UPDATE days SET mail_state = ?,"
+        " mailed_at = CASE WHEN ? = 'sent' THEN ? ELSE mailed_at END WHERE day = ?",
+        state,
+        state,
+        runs.now(),
+        day,
+    )
+    return state
+
+
+def counts(row: Any) -> dict:
+    try:
+        found = json.loads(row["counts"])
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}

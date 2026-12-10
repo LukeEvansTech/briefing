@@ -1,0 +1,24 @@
+{%- extends "page.html" -%}
+{%- block title %}Days{% endblock -%}
+{%- import "_items.html" as it -%}
+{%- block main -%}
+{{ it.search_box() }}
+{{ p.page_head("Days", pg.total, "edition", level=1, sep=true) }}
+{%- if days %}
+<section class="panel"><table>
+  <thead><tr><th>Day</th><th>Items</th><th>Stories</th><th>Picks</th><th>Mail</th></tr></thead>
+  <tbody>
+  {%- for d in days %}
+  <tr><td><a href="/days/{{ d.day }}">{{ (d.day | dayname) }}</a></td>
+    <td data-label="Items" class="num">{{ p.count(d.counts.get("items"), sep=true, missing="") }}</td>
+    <td data-label="Stories" class="num">{{ p.count(d.counts.get("stories"), sep=true, missing="") }}</td>
+    <td data-label="Picks" class="num">{{ p.count(d.counts.get("picks"), sep=true, missing="") }}</td>
+    <td data-label="Mail" class="wide">{{ d.mail_state or "not mailed" }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table></section>
+{{ p.pager(pg, "/days", {}, "editions") }}
+{%- else %}
+{{ p.empty("No editions yet", "An edition is built every morning from what the feeds carried.") }}
+{%- endif %}
+{%- endblock -%}

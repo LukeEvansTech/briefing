@@ -1,0 +1,43 @@
+{#- One item as a list row: title linking to its stored address, source and time, the
+  model's sentence as escaped text, and the vote buttons. here is the page to come back to. -#}
+{%- import "fieldkit_page.html" as p -%}
+{%- macro row(i, here, lead=false, tag="", day_link=false) -%}
+<div class="item" id="item-{{ i.id }}">
+  <div>
+    <b{% if lead %} class="title"{% endif %}><a href="{{ i.url }}" rel="noopener noreferrer">{{ i.title }}</a></b>
+    <small class="muted">{{ i.source_title }} · {{ p.when(i.when, relative=true) }}
+      {%- if i.others %} · also reported by {{ i.others }}{% endif -%}
+      {%- if i.kit %} · {{ i.kit }}{% endif -%}
+      {%- if i.customer %} · {{ i.customer }}{% endif -%}
+    </small>
+    {%- if tag %}<p>{{ p.badge(tag, "bad") }}</p>{% endif %}
+    {%- if i.summary %}<p>{{ i.summary }}</p>{% endif %}
+    {%- if i.why %}<p class="muted small">{{ i.why }}</p>{% elif not i.summary and i.text %}<p class="muted small">{{ i.line }}</p>{% endif %}
+    <form class="row" method="post" action="/items/{{ i.id }}/vote">
+      <input type="hidden" name="version" value="{{ i.version }}">
+      <input type="hidden" name="back" value="{{ here }}">
+      <button class="btn" type="submit" name="vote" value="1" aria-pressed="{{ 'true' if i.vote == 1 else 'false' }}"
+        aria-label="{{ 'Clear thumbs up' if i.vote == 1 else 'Thumbs up' }}: {{ i.title }}">Thumbs up</button>
+      <button class="btn" type="submit" name="vote" value="-1" aria-pressed="{{ 'true' if i.vote == -1 else 'false' }}"
+        aria-label="{{ 'Clear thumbs down' if i.vote == -1 else 'Thumbs down' }}: {{ i.title }}">Thumbs down</button>
+      {%- if day_link and i.day %}<a class="btn" href="/days/{{ i.day }}#item-{{ i.id }}">{{ (i.day | dayname) }}</a>{% endif %}
+    </form>
+  </div>
+</div>
+{%- endmacro -%}
+
+{%- macro group(title, members, here, tags={}) -%}
+{%- if members %}
+<section class="panel">
+  {{ p.panel_head(title, members | length, "item", sep=true) }}
+  {%- for i in members %}{{ row(i, here, tag=tags.get(i.id, "")) }}{% endfor %}
+</section>
+{%- endif %}
+{%- endmacro -%}
+
+{%- macro search_box(q="") -%}
+<form class="panel filters" method="get" action="/search" role="search">
+  {{ p.text("q", "Search everything", q, type="search", grow=true) }}
+  {{ p.buttons(label="Search") }}
+</form>
+{%- endmacro -%}
