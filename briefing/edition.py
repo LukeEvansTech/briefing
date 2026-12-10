@@ -207,7 +207,8 @@ Ranked = tuple[dict[int, tuple[float, str]], dict[int, int]]
 
 def rank(db: DB, model: Any, reps: list[dict], store_answers: bool = True) -> Ranked | None:
     """(scores, each story's group leader) for the stories; None when any call gave no usable
-    answer."""
+    answer. A story left without a score (past the cap, or left out of the answer) has none, so
+    it stays out of this edition and can go in the next."""
     chosen = sorted(reps, key=lambda r: (-r["source_score"], -r["id"]))[:MAX_CANDIDATES]
     out: dict[int, tuple[float, str]] = {}
     links: dict[int, int] = {}
@@ -215,11 +216,16 @@ def rank(db: DB, model: Any, reps: list[dict], store_answers: bool = True) -> Ra
         chunk = chosen[n : n + RANK_CHUNK]
         ids = {r["id"] for r in chunk}
 
-        def usable(answer: dict, ids: set[int] = ids) -> bool:
+        def whole(answer: dict, ids: set[int] = ids) -> bool:
+            return len(scored(answer, ids)) == len(ids)
+
+        def some(answer: dict, ids: set[int] = ids) -> bool:
             return bool(scored(answer, ids))
 
         prompt = rank_prompt(db, chunk)
-        answer = models.ask(db, model, prompt, ANSWER, ok=usable, store=store_answers)
+        answer = models.ask(db, model, prompt, ANSWER, ok=whole, store=store_answers)
+        if answer is None:  # asked once more, and a partial answer is used but never kept
+            answer = models.ask(db, model, prompt, ANSWER, ok=some, store=False)
         got = scored(answer, ids)
         if not got:
             return None
@@ -433,6 +439,13 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         took = time.monotonic() - began
         # partial: some picks were summarised from their feed text because the page was not read
         EDITION.source(db, run_id, "articles", read_n, None, took, read_n < len(summaries))
+        kept = {
+            r["story"] or f"#{r['id']}"
+            for r in reps
+            if lead[r["id"]] in ranks  # its group was scored, so it was considered
+        }
+        reps = [r for r in reps if (r["story"] or f"#{r['id']}") in kept]
+        rows = [r for r in rows if (r["story"] or f"#{r['id']}") in kept]
     counts = {"items": len(rows), "stories": len(reps), "picks": len(picks), "unsorted": left}
     with db.tx() as c:
         if rebuild:

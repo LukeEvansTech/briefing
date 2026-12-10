@@ -376,3 +376,34 @@ def test_failed_sorting_leaves_the_day_unbuilt(settings, db):
         pass
     assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
     assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_unranked_candidates_wait_for_the_next_edition(settings, db):
+    s = settings()
+    ids = sorted_items(db)
+
+    def partial(prompt):
+        if not prompt.startswith("TASK: rank"):
+            return answer(prompt)
+        return json.dumps({"ranked": [{"id": ids[0], "score": 80, "why": "One."}]})
+
+    model = data.Model(partial)
+    _, said = edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    assert said == "built"
+    with_day = [r["id"] for r in db.all("SELECT id FROM items WHERE day IS NOT NULL")]
+    assert with_day == [ids[0]]
+    assert sum(p.startswith("TASK: rank") for p in model.prompts) == 2  # asked once more
+    cached = db.all("SELECT answer FROM llm_cache")
+    assert not any('"ranked"' in r["answer"] for r in cached)  # a partial answer is not kept
+    assert json.loads(db.one("SELECT counts FROM days")["counts"])["items"] == 1
+
+
+def test_stories_past_the_cap_wait_for_the_next_edition(settings, db):
+    s = settings()
+    for n in range(5):  # one read keeps at most 60 items
+        sid = data.source(db, title=f"Source {n}", url=f"https://news.example/feed{n}")
+        data.items(db, sid, data.entries(50, prefix=f"S{n}"))
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai', story = 'story ' || id")
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == edition.MAX_CANDIDATES + 10
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NULL")["n"] == 10
