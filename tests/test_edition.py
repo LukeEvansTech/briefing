@@ -560,19 +560,31 @@ def test_each_candidate_carries_its_own_source_score(db):
         db, b, data.entries(1, prefix="B")
     )
     db.run("UPDATE items SET sorted_at = fetched, section = 'ai'")
-    rows = [dict(r) for r in db.all(
-        "SELECT i.*, s.title AS source_title, s.score AS source_score FROM items i"
-        " JOIN sources s ON s.id = i.source_id ORDER BY i.id"
-    )]
+    rows = [
+        dict(r)
+        for r in db.all(
+            "SELECT i.*, s.title AS source_title, s.score AS source_score FROM items i"
+            " JOIN sources s ON s.id = i.source_id ORDER BY i.id"
+        )
+    ]
     block = edition.rank_prompt(db, rows).split("<data>\n", 1)[1].split("\n</data>", 1)[0]
     got = json.loads(block)
     assert "source_scores" not in got
-    assert [(c["id"], c["source_score"]) for c in got["candidates"]] == [(ids[0], 5.0), (ids[1], -3.0)]
+    assert [(c["id"], c["source_score"]) for c in got["candidates"]] == [
+        (ids[0], 5.0),
+        (ids[1], -3.0),
+    ]
 
 
-def test_the_summary_prompt_carries_the_profile(settings, db):
+def test_the_summary_prompt_carries_the_profile(db):
     save_text(db, "profile", "Looks after a fleet of Widgetd routers.", 1)
-    item = {"id": 1, "url": "https://x.example/1", "title": "T", "text": "Body.", "source_title": "S"}
+    item = {
+        "id": 1,
+        "url": "https://x.example/1",
+        "title": "T",
+        "text": "Body.",
+        "source_title": "S",
+    }
     model = data.Model(json.dumps({"summary": "Fine."}))
     edition.summarise(db, model, item, False, lambda _u: "")
     assert "Looks after a fleet of Widgetd routers." in model.prompts[0]
