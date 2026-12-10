@@ -76,7 +76,7 @@ def content(db: DB, day: str) -> dict:
     def shown_as(rows: list[Any], tag: str, urgent: bool = False) -> list[dict]:
         """Tagged reports, each shown as its story's pick when the story has one (a tag found
         on any report of the story is the pick's too), picked stories first."""
-        out = []
+        out: list[tuple[int, int, int, dict]] = []
         for r in rows:
             item = by_story.get(r["story"] or f"#{r['id']}") or _item(r)
             item[tag] = item[tag] or r[tag]

@@ -202,7 +202,9 @@ def test_a_source_deleted_mid_fetch_is_skipped_and_the_rest_go_on(settings, db):
     run_id = fetch.run(db, s, reader=Deleting())
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE source_id = ?", kept)["n"] == 1
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE source_id = ?", gone)["n"] == 0
-    names = [r["name"] for r in db.all("SELECT name FROM fetch_run_sources WHERE run_id = ?", run_id)]
+    names = [
+        r["name"] for r in db.all("SELECT name FROM fetch_run_sources WHERE run_id = ?", run_id)
+    ]
     assert any("removed" in n for n in names)
     assert db.one("SELECT status FROM fetch_runs")["status"] == "success"
 
