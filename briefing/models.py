@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from fieldkit import llm_cache
 from fieldkit.db import DB
-from fieldkit.llm import LLM, Completion
+from fieldkit.llm import LLM, Completion, parse_json
 
 from .config import SLUGS, Settings
 
@@ -49,10 +49,16 @@ def ask(
     max_tokens: int,
     extra: dict | None = None,
     ok: Callable[[dict], bool] | None = None,
+    store: bool = True,
 ) -> Any:
     """One JSON answer through the answer cache, or None. A failed call, an empty or cut-off
     answer, one with no JSON object and one ``ok`` refuses are None and never stored, so they
-    are asked again."""
+    are asked again. With ``store`` False (a dry run) the model is asked directly and nothing
+    is written."""
+    if not store:
+        done = model.complete_full(prompt, None, max_tokens, extra=extra)
+        found = parse_json(done.text) if done and done.finish in llm_cache.NORMAL_STOPS else None
+        return found if found and (ok is None or ok(found)) else None
     # shortcut: llm_cache.ask returns a cut-off answer without saying so (it only declines to
     # store it), so the finish reason is read here; drop this when fieldkit reports it.
     watched = _Watched(model)

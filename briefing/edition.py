@@ -205,7 +205,7 @@ def groups(
 Ranked = tuple[dict[int, tuple[float, str]], dict[int, int]]
 
 
-def rank(db: DB, model: Any, reps: list[dict]) -> Ranked | None:
+def rank(db: DB, model: Any, reps: list[dict], store_answers: bool = True) -> Ranked | None:
     """(scores, each story's group leader) for the stories; None when any call gave no usable
     answer."""
     chosen = sorted(reps, key=lambda r: (-r["source_score"], -r["id"]))[:MAX_CANDIDATES]
@@ -218,7 +218,8 @@ def rank(db: DB, model: Any, reps: list[dict]) -> Ranked | None:
         def usable(answer: dict, ids: set[int] = ids) -> bool:
             return bool(scored(answer, ids))
 
-        answer = models.ask(db, model, rank_prompt(db, chunk), ANSWER, ok=usable)
+        prompt = rank_prompt(db, chunk)
+        answer = models.ask(db, model, prompt, ANSWER, ok=usable, store=store_answers)
         got = scored(answer, ids)
         if not got:
             return None
@@ -470,7 +471,7 @@ def dry_run(db: DB, s: Settings, day: str | None = None, model: Any = None) -> l
     reps = collapse(candidates(db, runs.now(), day, False))
     if not reps:
         return [f"{day}: nothing to rank"]
-    found = rank(db, model or models.writer(s), reps)
+    found = rank(db, model or models.writer(s), reps, store_answers=False)
     if found is None:
         return [f"{day}: the model gave no usable answer"]
     ranks, lead = found

@@ -349,3 +349,16 @@ def test_customer_overflow_still_shows_elsewhere(settings, db):
     page = letter.content(db, day)
     assert len(page["customers"]) == letter.CUSTOMERS_MAX
     assert len(page["kit"]) == 2  # the two the customer group had no room for
+
+
+def test_dry_run_writes_nothing(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+    said = edition.dry_run(db, s, model=data.Model(answer))
+    assert len(said) == 2
+    for table in ("llm_cache", "days", "edition_runs"):
+        assert db.one(f"SELECT COUNT(*) AS n FROM {table}")["n"] == 0
+    assert (
+        db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL OR rank IS NOT NULL")["n"]
+        == 0
+    )
