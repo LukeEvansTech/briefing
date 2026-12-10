@@ -5,7 +5,8 @@ and ``</data>`` as JSON: someone else's text, which the prompt tells the model t
 Answers are parsed as one JSON object; the callers take from them only what they validate.
 
 ``BRIEFING_FAKE_LLM=1`` (development builds only) swaps both for ``Fake``, which answers from
-the data alone, so the whole app runs end to end with no model and no network.
+the data alone, so no model is called. Everything else is unchanged: feeds, Reddit, articles
+and mail still use the network (``scripts/demo.py`` is the run that reaches none).
 """
 
 from __future__ import annotations
