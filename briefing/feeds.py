@@ -81,14 +81,25 @@ class _Text(HTMLParser):
         self.parts: list[str] = []
         self.blocks: list[tuple[bool, str]] = []
         self.current: list[str] = []
+        self.open_p = False  # a <p> may end with no </p>: the next block or its container ends it
+
+    def flush(self) -> None:
+        """End the block being read, its end tag written or not."""
+        if self.current:
+            self.blocks.append((self.article > 0, " ".join(self.current)))
+        self.current, self.block, self.open_p = [], 0, False
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if tag in SKIP:
             self.skip += 1
         elif tag == "article":
+            self.flush()
             self.article += 1
         elif tag in self.BLOCKS:
+            if self.open_p:
+                self.flush()
             self.block += 1
+            self.open_p = self.open_p or tag == "p"
         elif tag in ("br", "p", "div", "li"):
             self.parts.append(" ")
 
@@ -96,12 +107,14 @@ class _Text(HTMLParser):
         if tag in SKIP:
             self.skip = max(0, self.skip - 1)
         elif tag == "article":
+            self.flush()
             self.article = max(0, self.article - 1)
         elif tag in self.BLOCKS and self.block:
             self.block -= 1
-            if not self.block and self.current:
-                self.blocks.append((self.article > 0, " ".join(self.current)))
-                self.current = []
+            if not self.block:
+                self.flush()
+        elif self.open_p and tag in ("div", "section", "main", "body", "html", "td", "nav"):
+            self.flush()
 
     def handle_data(self, data: str) -> None:
         if self.skip:
@@ -113,6 +126,7 @@ class _Text(HTMLParser):
     def text(self) -> str:
         if not self.paragraphs:
             return squash(" ".join(self.parts))
+        self.flush()  # a block the page never closed
         inside = [t for a, t in self.blocks if a]
         chosen = inside if inside else [t for _, t in self.blocks]
         return "\n\n".join(s for s in (squash(t) for t in chosen) if s)

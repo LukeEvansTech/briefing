@@ -310,3 +310,10 @@ def test_atom_xhtml_blocks_keep_apart():
 </content></entry></feed>"""
     (e,) = feeds.parse(atom, "https://a.example/feed")
     assert e.text == "Alpha Beta boldly One Two"
+
+
+def test_article_paragraphs_with_implied_ends():
+    page = b"<html><body><nav><p>Menu</nav><article><p>First<p>Second <b>bold</b></article></body></html>"
+    assert feeds.article_text(page) == "First\n\nSecond bold"
+    assert feeds.article_text(b"<p>Only one, never closed") == "Only one, never closed"
+    assert feeds.article_text(b"<div><p>Inside</div><p>After</p>") == "Inside\n\nAfter"
