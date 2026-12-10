@@ -26,6 +26,9 @@ LEFT = "left unsorted"
 DELIVERED = "status IN ('success', 'partial')"
 
 
+REMOVED = "removed"  # store's note when the source was deleted while it was read
+
+
 def reason(e: Exception) -> str:
     """A failure safe to store: FeedError text is written by this app; anything else is named
     by its type alone, because its text can carry a URL or a key."""
@@ -91,6 +94,9 @@ def store(db: DB, source_id: int, entries: list[Entry], first: bool = False) -> 
         chosen = kept
     added = 0
     with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")  # so a delete cannot land between the check and the insert
+        if not c.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone():
+            return 0, REMOVED
         for e in chosen:
             if added >= PER_READ:
                 note = (
@@ -120,7 +126,8 @@ def sources(db: DB, s: Settings, only: int | None = None) -> list[Any]:
 def read_one(
     db: DB, reader: Reader, src: Any, dry_run: bool = False
 ) -> tuple[int | None, str | None]:
-    """Read and store one source; (new items, None) or (None, error)."""
+    """Read and store one source; (new items, None), (None, error), or (None, None) when the
+    source was deleted while it was read."""
     try:
         entries, etag, modified = reader.read(src)
     except Exception as e:  # pylint: disable=broad-exception-caught
@@ -139,6 +146,8 @@ def read_one(
         "SELECT 1 FROM items WHERE source_id = ? LIMIT 1", src["id"]
     )
     added, note = store(db, src["id"], entries, first) if entries else (0, "")
+    if note == REMOVED:
+        return None, None
     db.run(
         "UPDATE sources SET etag = ?, modified = ?, last_ok = ?, last_error = NULL,"
         " fail_count = 0, capped = CASE WHEN ? != '' THEN ? ELSE capped END WHERE id = ?",
@@ -179,8 +188,15 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
         read_any = tried = False
         for src in sources(db, s, only):
             began = time.monotonic()
-            added, error = read_one(db, reader, src)
+            try:
+                added, error = read_one(db, reader, src)
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                log.warning("source %s not stored: %s", src["id"], reason(e))
+                added, error = None, reason(e)
             name = f"{src['title']} (#{src['id']})"
+            if added is None and error is None:
+                FETCH.source(db, run_id, f"{name} removed while being read", 0)
+                continue
             FETCH.source(db, run_id, name, added, error, time.monotonic() - began)
             tried, read_any = True, read_any or error is None
         if s.llm_on:

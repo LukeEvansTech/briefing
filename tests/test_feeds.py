@@ -186,3 +186,39 @@ def test_feed_size_cap():
     with pytest.raises(FeedError, match="size limit"):
         feeds.fetch("https://news.example/feed", opener=lambda _r, _t: data.Resp(big))
     assert feeds.FEED_MAX >= 12_000_000 > feeds.PAGE_MAX
+
+
+def test_a_source_deleted_mid_fetch_is_skipped_and_the_rest_go_on(settings, db):
+    s = settings()
+    gone = data.source(db)
+    kept = data.source(db, "Other", "https://other.example/feed")
+
+    class Deleting:
+        def read(self, src):
+            if src["id"] == gone:  # deleted on the Sources page while its feed was read
+                db.run("DELETE FROM sources WHERE id = ?", gone)
+            return data.entries(1, prefix=f"S{src['id']}"), None, None
+
+    run_id = fetch.run(db, s, reader=Deleting())
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE source_id = ?", kept)["n"] == 1
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE source_id = ?", gone)["n"] == 0
+    names = [r["name"] for r in db.all("SELECT name FROM fetch_run_sources WHERE run_id = ?", run_id)]
+    assert any("removed" in n for n in names)
+    assert db.one("SELECT status FROM fetch_runs")["status"] == "success"
+
+
+def test_an_unexpected_error_in_one_source_does_not_stop_the_others(settings, db, monkeypatch):
+    s = settings()
+    first = data.source(db)
+    data.source(db, "Other", "https://other.example/feed")
+    real = fetch.store
+
+    def store(db, source_id, *a):
+        if source_id == first:
+            raise RuntimeError("boom")
+        return real(db, source_id, *a)
+
+    monkeypatch.setattr(fetch, "store", store)
+    fetch.run(db, s, reader=Fine(data.entries(1)))
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 1
+    assert db.one("SELECT status FROM fetch_runs")["status"] == "partial"
