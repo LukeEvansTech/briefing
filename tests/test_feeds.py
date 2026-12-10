@@ -148,19 +148,58 @@ def dated(n, days_ago):
     return out
 
 
-def test_first_read_keeps_only_recent_items(settings, db):
+def test_every_read_keeps_only_recent_items(settings, db):
+    import datetime as dt
+
+    from fieldkit import runs
+
     s = settings()
     sid = data.source(db)
-    fetch.run(db, s, reader=Fine(dated(4, 1) + dated(10, 30) + data.entries(25, "Undated")))
-    n = db.one("SELECT COUNT(*) AS n FROM items")["n"]
-    assert n == 4 + fetch.FIRST_UNDATED
-    assert (
-        "First read kept 24 of 39"
-        in db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"]
-    )
-    # later reads take older items too
-    fetch.run(db, s, reader=Fine(dated(2, 30)))
-    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == n + 2
+    now = runs.parse(runs.now())
+    feed = data.entries(100, "Span")  # 100 entries over 60 days, newest first
+    for k, e in enumerate(feed):
+        e.published = (now - dt.timedelta(hours=k * 14.4 + 0.5)).strftime(runs.FORMAT)
+    recent = sum(1 for k in range(100) if k * 14.4 + 0.5 < s.max_age_days * 24)
+    assert recent == 5
+    fetch.run(db, s, reader=Fine(feed))
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == recent
+    fetch.run(db, s, reader=Fine(feed))  # the second read must not reach back for the rest
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == recent
+    fetch.run(db, s, reader=Fine(dated(2, 30)))  # old entries are never stored
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == recent
+    assert db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"] in (None, "")
+
+
+def test_undated_entries_ten_new_a_read(settings, db):
+    s = settings()
+    data.source(db)
+    first = data.entries(25, "Undated", dated=False)
+    fetch.run(db, s, reader=Fine(first))
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == fetch.UNDATED
+    assert {r["guid"] for r in db.all("SELECT guid FROM items")} == {
+        e.guid for e in first[: fetch.UNDATED]
+    }
+    sid = db.one("SELECT id FROM sources")["id"]
+    assert "undated" in db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"]
+    # no validator is kept while entries wait, or an unchanged feed would answer 304 for good
+    assert db.one("SELECT etag FROM sources WHERE id = ?", sid)["etag"] is None
+    fetch.run(db, s, reader=Fine(first))  # seen ones are not counted, unseen ones come next
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 2 * fetch.UNDATED
+    fetch.run(db, s, reader=Fine(first))  # the last five: nothing waits, the validator is kept
+    assert db.one("SELECT etag FROM sources WHERE id = ?", sid)["etag"] == '"e"'
+    # the cap note is only for unseen entries left out
+    assert fetch.store(db, sid, first[: 2 * fetch.UNDATED]) == (0, "")
+    other = data.source(db, "Other", "https://other.example/feed")
+    assert fetch.store(db, other, first[: fetch.UNDATED]) == (fetch.UNDATED, "")
+
+
+def test_max_age_is_a_setting(monkeypatch):
+    from briefing import config
+
+    monkeypatch.setenv("BRIEFING_MAX_AGE_DAYS", "7")
+    assert config.load().max_age_days == 7
+    monkeypatch.delenv("BRIEFING_MAX_AGE_DAYS")
+    assert config.load().max_age_days == config.MAX_AGE_DAYS == 3
 
 
 def test_one_read_stores_at_most_sixty_newest_first(settings, db):

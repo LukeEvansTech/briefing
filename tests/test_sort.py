@@ -155,8 +155,13 @@ def test_limit_takes_the_newest_first(db):
 def test_newest_means_newest_published_not_the_highest_id(db):
     sid = data.source(db)
     made = data.entries(30)
+    import datetime as dt
+
+    from fieldkit import runs
+
+    start = runs.parse(runs.now()) - dt.timedelta(hours=1)  # recent, so the age filter keeps all
     for k, e in enumerate(made):  # a later k is published later
-        e.published = f"2026-12-09 {k // 60:02d}:{k % 60:02d}:00"
+        e.published = (start + dt.timedelta(minutes=k)).strftime(runs.FORMAT)
     data.items(db, sid, made)  # a feed is stored newest first, so the newest get the lowest ids
 
     def answer(prompt):

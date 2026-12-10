@@ -8,15 +8,17 @@ items up and down.
 
 - **Fetch** (hourly): reads every enabled source by conditional GET: RSS 2.0, Atom, RDF and
   JSON Feed, and the top posts of the day from subreddits through Reddit's API. New items are
-  stored for good. A source's first read keeps only the last 3 days (or the newest 20 undated
-  items) and one read stores at most 60 new items; the Sources page notes when a cap was hit.
+  stored for good. Every read keeps only entries published in the last `BRIEFING_MAX_AGE_DAYS`
+  (older ones are skipped, never stored) and at most 10 new undated entries, in feed order; one
+  read stores at most 60 new items, and the Sources page notes when a cap was hit.
   Then the sort model, newest first and at most `BRIEFING_SORT_MAX` items a run, gives each new
   item a section, a story key, the kit entry or customer technology it concerns and whether it
   is urgent.
 - **Edition** (daily): takes every sorted item of the last 36 hours not yet in an edition,
   folds reports of one story together, ranks them against the owner's profile and past votes
-  with the write model (at most 240 stories, those from the best-scored sources first; the rest
-  wait for the next edition while they are still inside the 36 hours), picks up to 25 (at most 5 a section; Collecting and Retro gaming only
+  with the write model (at most 240 stories, those from the best-scored sources first, 50 a
+  call; a call that fails twice is skipped, and its stories and the rest wait for the next
+  edition while they are still inside the 36 hours), picks up to 25 (at most 5 a section; Collecting and Retro gaming only
   at a score of 80 or more), summarises each from its article (or the feed text when the page
   cannot be read) and mails the day: the lead story, For your customers, Affects your kit,
   then the picks by section and a link to the day page.
@@ -60,6 +62,7 @@ To look at the pages with invented data and no network:
 | `BRIEFING_PICKS`                                                   | `25`            | Picks an edition                                                                                             |
 | `BRIEFING_PER_SECTION`                                             | `5`             | Picks a section                                                                                              |
 | `BRIEFING_SORT_MAX`                                                | `600`           | Items sorted a run; the edition first sorts what is left in its own 36 hours, and says how many it could not |
+| `BRIEFING_MAX_AGE_DAYS`                                            | `3`             | Days back an entry may be published and still be stored                                                      |
 | `BRIEFING_LLM_URL`, `BRIEFING_LLM_KEY`                             |                 | An OpenAI-compatible endpoint and its key                                                                    |
 | `BRIEFING_MODEL_SORT`                                              | `self-hosted`   | Model that sorts items                                                                                       |
 | `BRIEFING_MODEL_WRITE`                                             | `claude`        | Model that ranks and summarises                                                                              |
