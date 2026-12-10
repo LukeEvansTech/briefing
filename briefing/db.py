@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fieldkit import llm_cache, runs
 from fieldkit.db import DB
@@ -107,6 +108,15 @@ def migrate(c: sqlite3.Connection) -> None:
             "INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)",
             (name, json.dumps({"text": "", "version": 1})),
         )
+
+
+@contextmanager
+def write(db: DB) -> Iterator[sqlite3.Connection]:
+    """``db.tx()`` that takes the write lock first: SQLite would otherwise begin only at the
+    first write, so a read the writes depend on could be overtaken by another writer."""
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        yield c
 
 
 def has_fts(db: DB) -> bool:

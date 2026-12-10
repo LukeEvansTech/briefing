@@ -84,3 +84,33 @@ def test_a_vote_before_sorting_counts_once_the_item_is_sorted(db):
     assert "ai" not in topic_scores(db)
     sort.run(db, data.Model(json.dumps({"items": [{"id": a, "section": "ai"}]})))
     assert topic_scores(db)["ai"] == 1.0
+
+
+def statements(monkeypatch):
+    """Every SQL statement run on a connection opened from here on, in order."""
+    import sqlite3
+
+    import fieldkit.db
+
+    seen: list[str] = []
+    real = sqlite3.connect
+
+    def connect(*a, **kw):
+        c = real(*a, **kw)
+        c.set_trace_callback(seen.append)
+        return c
+
+    monkeypatch.setattr(fieldkit.db.sqlite3, "connect", connect)
+    return seen
+
+
+def first_after_pragmas(seen):
+    return next(s for s in seen if not s.startswith("PRAGMA"))
+
+
+def test_a_vote_begins_its_write_before_it_reads(db, monkeypatch):
+    _, (a, _, _) = setup(db)
+    v = version(db, a)
+    seen = statements(monkeypatch)
+    votes.vote(db, a, 1, v)
+    assert first_after_pragmas(seen) == "BEGIN IMMEDIATE"

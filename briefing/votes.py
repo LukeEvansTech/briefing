@@ -13,7 +13,7 @@ from typing import Any
 from fieldkit.db import DB
 from fieldkit.runs import now
 
-from .db import clamp
+from .db import clamp, write
 
 
 def toggled(current: int, pressed: int) -> int:
@@ -26,7 +26,7 @@ def vote(db: DB, item_id: int, pressed: int, version: int) -> str:
     ``"missing"``."""
     if pressed not in (1, -1):
         raise ValueError("a vote is 1 or -1")
-    with db.tx() as c:
+    with write(db) as c:
         row = c.execute(
             "SELECT vote, source_id, section FROM items WHERE id = ?", (item_id,)
         ).fetchone()
