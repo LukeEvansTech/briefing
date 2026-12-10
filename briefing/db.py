@@ -23,7 +23,7 @@ TEXTS = ("profile", "kit", "customer")  # the owner's own text, each saved with 
 
 SCHEMA = FETCH.schema + EDITION.schema + llm_cache.SCHEMA + """
 CREATE TABLE IF NOT EXISTS sources (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused, so an old form cannot match a new row
     kind TEXT NOT NULL CHECK (kind IN ('rss', 'reddit')),
     title TEXT NOT NULL,
     url TEXT NOT NULL,              -- for reddit: r/<name>
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS sources (
     UNIQUE (kind, url)
 );
 CREATE TABLE IF NOT EXISTS items (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused, so an old form cannot match a new row
     source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
     guid TEXT NOT NULL,
     url TEXT NOT NULL,

@@ -226,3 +226,22 @@ def test_seed_twice(db, tmp_path):
     assert db.get("profile", {})["text"] == "Mine"
     sources.seed(db, seed, replace=True)
     assert db.get("profile", {})["text"] == "An invented reader."
+
+
+def test_a_deleted_source_id_is_never_reused(made):
+    c, db, _s = made
+    old = data.source(db, "Old", "https://old.example/feed")
+    v = db.one("SELECT version FROM sources WHERE id = ?", old)["version"]
+    sources.delete(db, old, v)
+    new = data.source(db, "New", "https://new.example/feed")
+    assert new != old
+    r = c.post(f"/sources/{old}/delete", data={"version": v}, headers=ORIGIN, follow_redirects=False)
+    assert "note=stale" in r.headers["location"]
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 1
+
+
+def test_a_deleted_item_id_is_never_reused(db):
+    sid = data.source(db)
+    first = data.items(db, sid, data.entries(1))[-1]
+    db.run("DELETE FROM items WHERE id = ?", first)
+    assert data.items(db, sid, data.entries(1, prefix="Again"))[-1] != first
