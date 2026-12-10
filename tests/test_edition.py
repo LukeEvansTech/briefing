@@ -796,3 +796,42 @@ def test_models_wait_five_minutes(settings):
     s = settings(BRIEFING_LLM_URL="https://llm.example", BRIEFING_LLM_KEY="k")
     assert models.writer(s).timeout == models.TIMEOUT == 300
     assert models.sorter(s).timeout == 300
+
+
+def test_a_rebuild_with_a_failed_batch_leaves_the_edition_as_it_was(settings, db):
+    s = settings()
+    for k in range(2):  # one read keeps at most 60
+        data.items(
+            db,
+            data.source(db, f"Source {k}", f"https://s{k}.example/feed"),
+            data.entries(40, f"S{k}"),
+        )
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai', story = 'story ' || id")
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    cols = "id, day, rank, why, pick, summary"
+    before = [tuple(r) for r in db.all(f"SELECT {cols} FROM items ORDER BY id")]
+    db.run("DELETE FROM llm_cache")  # so the rebuild asks the model again
+    asked: list[int] = []
+
+    def second_fails(prompt):
+        if prompt.startswith("TASK: rank"):
+            asked.append(1)
+            return "not json" if len(asked) > 1 else ranker(prompt)
+        return answer(prompt)
+
+    try:
+        edition.run(
+            db,
+            s,
+            day=day,
+            rebuild=True,
+            mail=False,
+            model=data.Model(second_fails),
+            read=lambda _u: "",
+        )
+    except RuntimeError:
+        pass
+    assert len(asked) == 3  # batch one answered, batch two failed twice
+    assert [tuple(r) for r in db.all(f"SELECT {cols} FROM items ORDER BY id")] == before
+    assert db.one("SELECT status FROM edition_runs ORDER BY id DESC LIMIT 1")["status"] == "failed"

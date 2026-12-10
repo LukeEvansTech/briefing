@@ -243,9 +243,12 @@ def groups(
 Ranked = tuple[dict[int, tuple[float, str]], dict[int, int]]
 
 
-def rank(db: DB, model: Any, reps: list[dict], store_answers: bool = True) -> Ranked | None:
+def rank(
+    db: DB, model: Any, reps: list[dict], store_answers: bool = True, every: bool = False
+) -> Ranked | None:
     """(scores, each story's group leader) for the stories, ranked in batches; None when no
-    batch gave a usable answer. A batch that fails twice is skipped, and a story left without a
+    batch gave a usable answer, or with ``every`` when any batch gave none (a rebuild: it would
+    replace the day's edition with part of it). Otherwise a batch that fails twice is skipped, and a story left without a
     score (in that batch, past the cap, or left out of an answer) has none, so it stays out of
     this edition and can go in the next."""
     chosen = sorted(reps, key=lambda r: (-r["source_score"], -r["id"]))[:MAX_CANDIDATES]
@@ -267,6 +270,8 @@ def rank(db: DB, model: Any, reps: list[dict], store_answers: bool = True) -> Ra
         if answer is None:  # asked once more, and a partial answer is used but never kept
             answer = models.ask(db, model, prompt, budget, ok=some, store=False)
         got = scored(answer, ids)
+        if every and not got:
+            return None
         out.update(got)
         links.update(same(answer, ids) if got else {})
     if not out:
@@ -502,9 +507,10 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     summaries: dict[int, tuple[str | None, str]] = {}
     if reps:
         began = time.monotonic()
-        found = rank(db, model, reps)
+        found = rank(db, model, reps, every=rebuild)
         if found is None:
-            EDITION.source(db, run_id, "ranked", None, "the model gave no usable answer")
+            why = "a batch gave no usable answer" if rebuild else "the model gave no usable answer"
+            EDITION.source(db, run_id, "ranked", None, why)  # a rebuild leaves the day as it was
             raise RuntimeError("ranking failed")
         ranks, lead = found
         omitted = min(len(reps), MAX_CANDIDATES) - len(ranks)  # past the cap is by design
@@ -618,7 +624,7 @@ def dry_run(
     reps = collapse(candidates(db, runs.now(), day, rebuild))
     if not reps:
         return [f"{day}: nothing to rank"]
-    found = rank(db, model or models.writer(s), reps, store_answers=False)
+    found = rank(db, model or models.writer(s), reps, store_answers=False, every=rebuild)
     if found is None:
         return [f"{day}: the model gave no usable answer"]
     ranks, lead = found
