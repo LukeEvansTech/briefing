@@ -549,3 +549,23 @@ def test_a_failed_summary_is_asked_again_then_trimmed_feed_text():
     assert edition.trimmed("") == ""
     quoted = "He said \u201cgo.\u201d " + "x" * 450
     assert edition.trimmed(quoted) == "He said \u201cgo.\u201d"
+
+
+def test_each_candidate_carries_its_own_source_score(db):
+    a = data.source(db, "Same Name", "https://a.example/feed")
+    b = data.source(db, "Same Name", "https://b.example/feed")
+    db.run("UPDATE sources SET score = 5 WHERE id = ?", a)
+    db.run("UPDATE sources SET score = -3 WHERE id = ?", b)
+    ids = data.items(db, a, data.entries(1, prefix="A")) + data.items(
+        db, b, data.entries(1, prefix="B")
+    )
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai'")
+    rows = [dict(r) for r in db.all(
+        "SELECT i.*, s.title AS source_title, s.score AS source_score FROM items i"
+        " JOIN sources s ON s.id = i.source_id ORDER BY i.id"
+    )]
+    block = edition.rank_prompt(db, rows).split("<data>\n", 1)[1].split("\n</data>", 1)[0]
+    got = json.loads(block)
+    assert "source_scores" not in got
+    assert [(c["id"], c["source_score"]) for c in got["candidates"]] == [(ids[0], 5.0), (ids[1], -3.0)]
+
