@@ -462,8 +462,50 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         rows = [r for r in rows if (r["story"] or f"#{r['id']}") in kept]
     merged = merged_stories(reps, lead)
     stories = {merged.get(k, k) for k in (r["story"] or f"#{r['id']}" for r in reps)}
-    counts = {"items": len(rows), "stories": len(stories), "picks": len(picks), "unsorted": left}
+    try:
+        _save(db, day, anchor, rebuild, rows, picks, ranks, summaries, merged, len(stories), left)
+    except _Gone:
+        EDITION.source(db, run_id, "saved", None, "every pick was deleted meanwhile")
+        raise RuntimeError("no pick left") from None
+    if not rows:
+        db.run("UPDATE days SET mail_state = ? WHERE day = ?", letter.NOTHING, day)
+        return letter.NOTHING
+    return "built"
+
+
+class _Gone(Exception):
+    """Every pick of the edition was deleted while it was built."""
+
+
+def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    db: DB,
+    day: str,
+    anchor: str,
+    rebuild: bool,
+    rows: list[dict],
+    picks: list[int],
+    ranks: dict[int, tuple[float, str]],
+    summaries: dict[int, tuple[str | None, str]],
+    merged: dict[str, str],
+    stories: int,
+    left: int,
+) -> None:
     with store.write(db) as c:
+        if rows:  # a source deleted while the model worked took its items with it
+            marks = ",".join("?" * len(rows))
+            alive = {
+                r[0]
+                for r in c.execute(
+                    f"SELECT id FROM items WHERE id IN ({marks})",  # nosec B608: placeholders
+                    [r["id"] for r in rows],
+                )
+            }
+            if picks and not alive & set(picks) or not alive:
+                raise _Gone  # rolls the day back; recorded once the write lock is free
+            rows = [r for r in rows if r["id"] in alive]
+            picks = [i for i in picks if i in alive]
+        counts = {"items": len(rows), "stories": stories, "picks": len(picks)}
+        counts["unsorted"] = left
         if rebuild:
             c.execute(
                 "UPDATE items SET day = NULL, pick = 0, lead = 0, rank = NULL, why = NULL,"
@@ -491,10 +533,6 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
             " ON CONFLICT(day) DO UPDATE SET counts = excluded.counts",
             (day, anchor, json.dumps(counts)),
         )
-    if not rows:
-        db.run("UPDATE days SET mail_state = ? WHERE day = ?", letter.NOTHING, day)
-        return letter.NOTHING
-    return "built"
 
 
 def dry_run(db: DB, s: Settings, day: str | None = None, model: Any = None) -> list[str]:

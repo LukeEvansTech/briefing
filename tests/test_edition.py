@@ -466,3 +466,49 @@ def test_an_urgent_report_makes_the_shown_pick_urgent(settings, db):
     )
     page = letter.content(db, day)
     assert [(i["id"], i["urgent"]) for i in page["kit"]] == [(ids[1], 1)]
+
+
+def two_sources(db):
+    ids = sorted_items(db, 2)
+    sid = data.source(db, "Second", "https://second.example/feed")
+    more = data.items(db, sid, data.entries(2, prefix="More"))
+    for i in more:
+        db.run(
+            "UPDATE items SET sorted_at = fetched, section = 'ai', story = ? WHERE id = ?",
+            f"story {i}",
+            i,
+        )
+    return ids, more
+
+
+def test_a_lead_deleted_mid_build_hands_the_lead_on(settings, db):
+    s = settings()
+    ids, more = two_sources(db)
+    lead_source = db.one("SELECT source_id FROM items WHERE id = ?", ids[0])["source_id"]
+
+    def read(_url):  # the lead's source is deleted while its article is read
+        db.run("DELETE FROM sources WHERE id = ?", lead_source)
+        return ""
+
+    _, said = edition.run(db, s, mail=False, model=data.Model(answer), read=read)
+    assert said == "built"
+    leads = [r["id"] for r in db.all("SELECT id FROM items WHERE lead = 1")]
+    assert leads == [more[0]]
+    counts = json.loads(db.one("SELECT counts FROM days")["counts"])
+    assert counts["items"] == 2 and counts["picks"] == 2
+
+
+def test_no_pick_left_leaves_the_day_unbuilt(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+
+    def read(_url):
+        db.run("DELETE FROM sources")
+        return ""
+
+    try:
+        edition.run(db, s, mail=False, model=data.Model(answer), read=read)
+    except RuntimeError:
+        pass
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
