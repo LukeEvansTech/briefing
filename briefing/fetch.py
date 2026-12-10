@@ -157,6 +157,8 @@ def read_one(
     added, note = store(db, src["id"], entries, max_age_days) if entries else (0, "")
     if note == REMOVED:
         return None, None
+    if note:  # entries were left out: without a validator the next read gets the feed again
+        etag = modified = None
     db.run(
         "UPDATE sources SET etag = ?, modified = ?, last_ok = ?, last_error = NULL,"
         " fail_count = 0, capped = CASE WHEN ? != '' THEN ? ELSE capped END WHERE id = ?",

@@ -181,8 +181,12 @@ def test_undated_entries_ten_new_a_read(settings, db):
     }
     sid = db.one("SELECT id FROM sources")["id"]
     assert "undated" in db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"]
+    # no validator is kept while entries wait, or an unchanged feed would answer 304 for good
+    assert db.one("SELECT etag FROM sources WHERE id = ?", sid)["etag"] is None
     fetch.run(db, s, reader=Fine(first))  # seen ones are not counted, unseen ones come next
     assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 2 * fetch.UNDATED
+    fetch.run(db, s, reader=Fine(first))  # the last five: nothing waits, the validator is kept
+    assert db.one("SELECT etag FROM sources WHERE id = ?", sid)["etag"] == '"e"'
     # the cap note is only for unseen entries left out
     assert fetch.store(db, sid, first[: 2 * fetch.UNDATED]) == (0, "")
     other = data.source(db, "Other", "https://other.example/feed")
