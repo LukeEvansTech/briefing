@@ -71,28 +71,41 @@ def content(db: DB, day: str) -> dict:
                 out.append(r)
         return out
 
+    by_story = {p["story"] or f"#{p['id']}": p for p in picks}
+
+    def shown_as(rows: list[Any], tag: str, urgent: bool = False) -> list[dict]:
+        """Tagged reports, each shown as its story's pick when the story has one (a tag found
+        on any report of the story is the pick's too), picked stories first."""
+        out = []
+        for r in rows:
+            item = by_story.get(r["story"] or f"#{r['id']}") or _item(r)
+            item[tag] = item[tag] or r[tag]
+            out.append((-(r["urgent"] if urgent else 0), -item["pick"], len(out), item))
+        return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
+
     if lead:
         once([lead])
     customers = once(
-        [
-            _item(r)
-            for r in db.all(
+        shown_as(
+            db.all(
                 f"{ITEM_SQL} WHERE i.day = ? AND i.customer IS NOT NULL"
                 " ORDER BY i.pick DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
                 day,
-            )
-        ],
+            ),
+            "customer",
+        ),
         CUSTOMERS_MAX,
     )
     kit = once(
-        [
-            _item(r)
-            for r in db.all(
+        shown_as(
+            db.all(
                 f"{ITEM_SQL} WHERE i.day = ? AND i.kit IS NOT NULL ORDER BY i.urgent DESC,"
                 " i.pick DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
                 day,
-            )
-        ]
+            ),
+            "kit",
+            urgent=True,
+        )
     )
     order = {slug: n for n, slug in enumerate(SLUGS)}
     sections = []

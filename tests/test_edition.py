@@ -422,3 +422,28 @@ def test_sorting_during_an_edition_is_paid_for_once(settings, db):
     sorter.usage.cost = 1.5
     edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "", sort_model=sorter)
     assert db.get("model_spend", 0.0) == 1.5
+
+
+def test_a_tag_on_another_report_shows_the_stories_pick(settings, db):
+    s = settings()
+    ids = sorted_items(db, 3)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    pick = ids[1]  # a pick that is not the lead, with a summary
+    db.run("UPDATE items SET summary = 'The pick says this.' WHERE id = ?", pick)
+    sid = db.one("SELECT id FROM sources")["id"]
+    for prefix, col in (("Cust", "customer"), ("Kit", "kit")):
+        other = data.items(db, sid, data.entries(1, prefix=prefix))[-1]
+        story = db.one("SELECT story FROM items WHERE id = ?", ids[1 if col == "customer" else 2])
+        db.run(
+            f"UPDATE items SET day = ?, story = ?, {col} = 'Tagged' WHERE id = ?",
+            day,
+            story["story"],
+            other,
+        )
+    page = letter.content(db, day)
+    assert [(i["id"], i["customer"]) for i in page["customers"]] == [(ids[1], "Tagged")]
+    assert page["customers"][0]["summary"] == "The pick says this."
+    assert [(i["id"], i["kit"]) for i in page["kit"]] == [(ids[2], "Tagged")]
+    shown = [i["id"] for _, _, members in page["sections"] for i in members]
+    assert ids[1] not in shown and ids[2] not in shown  # once on the page, in its first group
