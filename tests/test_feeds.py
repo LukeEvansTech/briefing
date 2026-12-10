@@ -253,3 +253,18 @@ def test_atom_xml_base_is_inherited():
         "https://other.example/x/two",
         "https://blog.example/news/three",
     ]
+
+
+def test_links_resolve_against_the_address_after_a_redirect(settings, db):
+    s = settings()
+    data.source(db, url="https://old.example/feed")
+    atom = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+<entry><title>Moved</title><id>urn:x:1</id><link href="posts/1"/></entry></feed>"""
+
+    class Moved(data.Resp):
+        def geturl(self):
+            return "https://new.example/blog/feed"
+
+    reader = fetch.Reader(s, opener=lambda _r, _t: Moved(atom))
+    fetch.run(db, s, reader=reader)
+    assert db.one("SELECT url FROM items")["url"] == "https://new.example/blog/posts/1"

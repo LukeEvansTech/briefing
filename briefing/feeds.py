@@ -61,6 +61,7 @@ class Fetched:
     body: bytes | None  # None: not modified since the last read
     etag: str | None
     modified: str | None
+    url: str = ""  # the address the body came from, after any redirect: links resolve against it
 
 
 class _Text(HTMLParser):
@@ -330,6 +331,7 @@ def fetch(
         with opener(req, 30) as resp:
             body = resp.read(FEED_MAX + 1)
             got_etag, got_mod = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
+            final = web_link(resp.geturl()) if hasattr(resp, "geturl") else ""
     except urllib.error.HTTPError as e:
         if e.code == 304:
             return Fetched(None, etag, modified)
@@ -340,7 +342,7 @@ def fetch(
         raise FeedError(f"could not connect ({type(e).__name__})") from None
     if len(body) > FEED_MAX:
         raise FeedError("feed over the size limit")
-    return Fetched(body, got_etag or etag, got_mod or modified)
+    return Fetched(body, got_etag or etag, got_mod or modified, final or url)
 
 
 def read_page(url: str) -> str:

@@ -56,7 +56,7 @@ class Reader:
         got = feeds.fetch(src["url"], src["etag"], src["modified"], **kw)
         if got.body is None:
             return None, got.etag, got.modified
-        return feeds.parse(got.body, src["url"]), got.etag, got.modified
+        return feeds.parse(got.body, got.url or src["url"]), got.etag, got.modified
 
 
 FIRST_DAYS = 3  # a source's first read keeps only what was published this recently
