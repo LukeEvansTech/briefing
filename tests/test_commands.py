@@ -112,8 +112,13 @@ def test_a_sort_only_run_is_not_a_fetch(settings):
     assert db.one("SELECT trigger FROM fetch_runs")["trigger"] == fetch.SORT
     assert fetch.FETCH.last_success(db, fetch.DELIVERED) == 0.0  # the gauge
     assert fetch.last_started(db) == 0.0  # so the catch-up still runs
-    run_id = fetch.run(db, s, "schedule", reader=type("R", (), {"read": lambda *_a: ([], None, None)})())
+    run_id = fetch.run(
+        db, s, "schedule", reader=type("R", (), {"read": lambda *_a: ([], None, None)})()
+    )
     assert fetch.FETCH.last_success(db, fetch.DELIVERED) > 0
-    assert fetch.last_started(db) == runs.parse(
-        db.one("SELECT started FROM fetch_runs WHERE id = ?", run_id)["started"]
-    ).timestamp()
+    assert (
+        fetch.last_started(db)
+        == runs.parse(
+            db.one("SELECT started FROM fetch_runs WHERE id = ?", run_id)["started"]
+        ).timestamp()
+    )
