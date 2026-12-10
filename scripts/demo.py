@@ -22,6 +22,7 @@ os.environ["BRIEFING_PUBLIC_URL"] = "http://localhost"
 
 # pylint: disable=wrong-import-position
 import uvicorn  # noqa: E402
+from fieldkit import net  # noqa: E402
 from briefing import config, edition, feeds, fetch, letter, votes  # noqa: E402
 from briefing.db import open_db, save_text  # noqa: E402
 from briefing.feeds import Entry  # noqa: E402
@@ -88,5 +89,16 @@ votes.vote(db, first["id"], 1, first["version"])
 db.run("UPDATE days SET mail_state = 'sent', mailed_at = datetime('now')")
 if len(sys.argv) > 2:
     Path(sys.argv[2]).write_text(letter.render(s, letter.content(db, day))[1], encoding="utf-8")
+
+# The served pages reach no network either: "Fetch now" and "Add source" read nothing new, and
+# an edition built from "Run now" summarises from feed text.
+fetch.Reader.read = lambda self, src: ([], None, None)  # type: ignore[method-assign]
+
+
+def _offline(*_a, **_k):
+    raise OSError("the demo reaches no network")
+
+
+net.get_public = _offline
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8798
 uvicorn.run(create_app(s, db), host="127.0.0.1", port=port)
