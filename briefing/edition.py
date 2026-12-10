@@ -67,6 +67,13 @@ Reply with one JSON object and nothing else: {{"summary": "..."}}
 ALREADY = "already built"  # what ``run`` says of a day built before, so built nothing
 
 
+def valid_day(text: str) -> str:
+    """``text`` when it is a real calendar date written YYYY-MM-DD; ValueError otherwise."""
+    if not isinstance(text, str) or len(text) != 10 or dt.date.fromisoformat(text).isoformat() != text:
+        raise ValueError(f"not a day written YYYY-MM-DD: {text!r}")
+    return text
+
+
 def today(tz: str, at: dt.datetime | None = None) -> str:
     return (at or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo(tz)).date().isoformat()
 
@@ -326,6 +333,8 @@ def run(
     """Build one edition; (its id in the ledger or 0 when another edition holds the lock, what
     happened). Every build, from the schedule, the button or the command line, is a run in the
     ledger, a day that is already built included."""
+    if day is not None:
+        valid_day(day)  # before any run is recorded: a made-up day is never built
     with EDITION.only(db, EDITION_LOCK) as mine:
         if not mine:
             return 0, "busy"

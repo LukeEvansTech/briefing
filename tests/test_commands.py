@@ -75,3 +75,18 @@ def test_a_failed_fetch_run_exits_non_zero(settings, monkeypatch):
 
     monkeypatch.setattr(fetch, "run", failed)
     assert cli.main(["fetch"]) == 1
+
+
+def test_a_day_must_be_a_real_date(settings):
+    import pytest
+    from briefing import edition
+
+    s = settings()
+    db = open_db(s.common.db_path)
+    for bad in ("2026-13-10", "2026-02-30", "2026-1-5", " 2026-01-05", "20260105"):
+        with pytest.raises(ValueError):
+            edition.run(db, s, day=bad, mail=False, model=data.Model(""))
+        with pytest.raises(SystemExit):
+            cli.main(["edition", "--no-mail", "--day", bad])
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 0
