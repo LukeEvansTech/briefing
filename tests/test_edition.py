@@ -315,3 +315,15 @@ def test_one_event_from_three_sources_is_one_pick(settings, db):
     ]
     _subject, html, _text = letter.render(s, page)
     assert 'href="https://news.example/flaw2/0"' in html and "Also reported by" in html
+
+
+def test_catch_up_only_after_todays_slot(settings, db):
+    import datetime as dt
+
+    s = settings(BRIEFING_EDITION_SCHEDULE="15 6 * * *")
+    early = dt.datetime(2026, 12, 10, 5, 0, tzinfo=dt.timezone.utc)
+    late = dt.datetime(2026, 12, 10, 7, 0, tzinfo=dt.timezone.utc)
+    assert not edition.catch_up_due(db, s, early)  # yesterday's run was missed, but wait
+    assert edition.catch_up_due(db, s, late)
+    db.run("INSERT INTO days (day, built_at) VALUES ('2026-12-10', '2026-12-10 06:15:00')")
+    assert not edition.catch_up_due(db, s, late)

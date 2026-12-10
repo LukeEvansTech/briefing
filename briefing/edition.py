@@ -16,7 +16,7 @@ import time
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from fieldkit import runs
+from fieldkit import runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
@@ -339,6 +339,21 @@ def run(
         except Exception as e:
             EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
             raise
+
+
+def catch_up_due(db: DB, s: Settings, now: dt.datetime | None = None) -> bool:
+    """Whether a restart cost today's edition: today's scheduled time has passed and today has
+    no edition. Before today's time nothing is due, even when yesterday's run was missed: the
+    schedule builds today's on time, with the morning's stories."""
+    zone = ZoneInfo(s.common.timezone)
+    here = (now or dt.datetime.now(dt.timezone.utc)).astimezone(zone)
+    midnight = here.replace(hour=0, minute=0, second=0, microsecond=0)
+    slot = scheduler.next_time(
+        s.edition_schedule, s.common.timezone, midnight - dt.timedelta(microseconds=1)
+    ).astimezone(zone)
+    if slot.date() != here.date() or here < slot:
+        return False
+    return db.one("SELECT 1 FROM days WHERE day = ?", here.date().isoformat()) is None
 
 
 def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:

@@ -354,8 +354,8 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
 
 def start_jobs(db: DB, s: Settings) -> None:
-    """The schedules, and a catch-up for a run a restart cost. A day already built is left
-    alone, so a catch-up never builds an edition twice."""
+    """The schedules, and a catch-up for a run a restart cost. The edition is caught up only
+    once today's own time has passed, so a start before it never builds today's early."""
     tz = s.common.timezone
     scheduler.start(s.fetch_schedule, tz, lambda: fetch.run(db, s), "fetch")
     scheduler.start(s.edition_schedule, tz, lambda: edition.run(db, s), "edition")
@@ -363,7 +363,7 @@ def start_jobs(db: DB, s: Settings) -> None:
     def catch_up() -> None:
         if scheduler.missed(s.fetch_schedule, tz, FETCH.last_started(db)):
             fetch.run(db, s, "start")
-        if scheduler.missed(s.edition_schedule, tz, EDITION.last_started(db)):
+        if edition.catch_up_due(db, s):
             edition.run(db, s, "start")
 
     threading.Thread(target=catch_up, name="catch-up", daemon=True).start()
