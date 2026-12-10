@@ -68,6 +68,20 @@ Reply with one JSON object and nothing else: {{"summary": "..."}}
 
 
 ALREADY = "already built"  # what ``run`` says of a day built before, so built nothing
+NOTHING_TO_BUILD = "nothing to build"  # no candidate at all: no day is written, it stays unbuilt
+
+
+def built(db: DB, day: str) -> bool:
+    """Whether a day has an edition: a row with items. A row with none (left by a build before
+    any source existed) is unbuilt, so a later run the same day builds it."""
+    return (
+        db.one(
+            "SELECT 1 FROM days d WHERE d.day = ?"
+            " AND EXISTS (SELECT 1 FROM items i WHERE i.day = d.day)",
+            day,
+        )
+        is not None
+    )
 
 
 def valid_day(text: str) -> str:
@@ -99,13 +113,14 @@ def window(anchor: str) -> tuple[str, str]:
 
 
 def candidates(db: DB, anchor: str, day: str, rebuild: bool) -> list[dict]:
-    """Sorted items fetched in the 36 hours before ``anchor`` and in no edition yet. Not "since
-    the last edition": an item fetched before it but sorted after it still has no day."""
+    """Sorted items fetched in the 36 hours before ``anchor`` and in no edition yet, and on a
+    rebuild the day's own items too, whenever they were fetched. Not "since the last edition":
+    an item fetched before it but sorted after it still has no day."""
     rows = db.all(
         "SELECT i.*, s.title AS source_title, s.score AS source_score FROM items i"
-        " JOIN sources s ON s.id = i.source_id"
-        " WHERE i.sorted_at IS NOT NULL AND i.fetched > ? AND i.fetched <= ?"
-        " AND (i.day IS NULL OR (? AND i.day = ?)) ORDER BY i.id",
+        " JOIN sources s ON s.id = i.source_id WHERE i.sorted_at IS NOT NULL"
+        " AND ((i.day IS NULL AND i.fetched > ? AND i.fetched <= ?) OR (? AND i.day = ?))"
+        " ORDER BY i.id",
         *window(anchor),
         int(rebuild),
         day,
@@ -379,11 +394,11 @@ def run(
         run_id = EDITION.start(db, trigger)
         try:
             day = day or today(s.common.timezone)
-            built = db.one("SELECT built_at FROM days WHERE day = ?", day)
-            if built and not rebuild:
+            if built(db, day) and not rebuild:
                 EDITION.finish(db, run_id, status="success", alerts=f"{day} already built")
                 return run_id, ALREADY
-            anchor = built["built_at"] if built else runs.now()
+            # always now, a rebuild too: it takes the day's own items wherever they were fetched
+            anchor = runs.now()
             model = model or models.writer(s)
             try:
                 left = _sort(db, s, run_id, anchor, sort_model)
@@ -411,7 +426,7 @@ def catch_up_due(db: DB, s: Settings, now: dt.datetime | None = None) -> bool:
     ).astimezone(zone)
     if slot.date() != here.date() or here < slot:
         return False
-    return db.one("SELECT 1 FROM days WHERE day = ?", here.date().isoformat()) is None
+    return not built(db, here.date().isoformat())
 
 
 def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
@@ -441,6 +456,7 @@ def _sort(db: DB, s: Settings, run_id: int, anchor: str, sort_model: Any) -> int
 DELIVERED = (
     "status IN ('success', 'partial') AND id NOT IN"
     " (SELECT run_id FROM edition_run_sources WHERE name = 'mail' AND error IS NOT NULL)"
+    f" AND alerts != '{NOTHING_TO_BUILD}'"  # built nothing, so delivered nothing
 )
 
 
@@ -472,6 +488,9 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     if not rows and left:  # sorting failed: a sealed empty day would never be built again
         EDITION.source(db, run_id, "candidates", None, f"{left} items wait to be sorted")
         raise RuntimeError("nothing sorted")
+    if not rows:  # nothing yet (no source, or all quiet): write no day, so a later run builds it
+        EDITION.source(db, run_id, "candidates", 0, None, time.monotonic() - began)
+        return NOTHING_TO_BUILD
     reps = collapse(rows)
     EDITION.source(db, run_id, "candidates", len(rows), None, time.monotonic() - began)
     picks: list[int] = []
@@ -516,9 +535,6 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     except _Gone:
         EDITION.source(db, run_id, "saved", None, "every pick was deleted meanwhile")
         raise RuntimeError("no pick left") from None
-    if not rows:
-        db.run("UPDATE days SET mail_state = ? WHERE day = ?", letter.NOTHING, day)
-        return letter.NOTHING
     return "built"
 
 
@@ -580,7 +596,8 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         c.execute(
             "INSERT INTO days (day, built_at, counts, mail_state) VALUES (?, ?, ?, '')"
             # a rebuild is a new edition: unsent until delivery says otherwise
-            " ON CONFLICT(day) DO UPDATE SET counts = excluded.counts, mail_state = ''",
+            " ON CONFLICT(day) DO UPDATE SET counts = excluded.counts, mail_state = '',"
+            " built_at = excluded.built_at",
             (day, anchor, json.dumps(counts)),
         )
 
@@ -591,9 +608,7 @@ def dry_run(
     """What an edition (or a rebuild of ``day``) would pick now, without writing anything or
     fetching articles; a rebuild looks at the same items the real one would."""
     day = day or today(s.common.timezone)
-    built = db.one("SELECT built_at FROM days WHERE day = ?", day) if rebuild else None
-    anchor = built["built_at"] if built else runs.now()
-    reps = collapse(candidates(db, anchor, day, rebuild))
+    reps = collapse(candidates(db, runs.now(), day, rebuild))
     if not reps:
         return [f"{day}: nothing to rank"]
     found = rank(db, model or models.writer(s), reps, store_answers=False)

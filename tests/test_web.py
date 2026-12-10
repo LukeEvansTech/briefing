@@ -392,3 +392,14 @@ def test_the_edition_metric_counts_a_partial_day_but_not_a_failed_mail(made):
     EDITION.source(db, ok, "mail", 1)
     EDITION.finish(db, ok)
     assert EDITION.last_success(db, DELIVERED) > 0
+
+
+def test_an_empty_day_row_is_not_an_edition_on_the_pages(made):
+    c, db, _ = made
+    db.run(
+        "INSERT INTO days (day, built_at, counts, mail_state)"
+        " VALUES ('2026-12-10', '2026-12-10 06:30:00', '{}', 'nothing to send: no new items')"
+    )
+    today = c.get("/").text
+    assert "No edition yet" in today and "Last edition" not in today
+    assert "2026-12-10" not in c.get("/days").text

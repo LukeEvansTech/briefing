@@ -111,7 +111,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             f"SELECT * FROM {FETCH.runs} WHERE trigger != ? ORDER BY id DESC LIMIT 1",  # nosec B608
             fetch.SORT,
         )
-        made = db.one("SELECT * FROM days ORDER BY day DESC LIMIT 1")
+        made = db.one(f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1")
         items = [
             pages.run_item(
                 last, runs.busy(db, FETCH_LOCK), "Last fetch", "Fetching now", "No fetch yet"
@@ -138,7 +138,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     @app.get("/", response_class=HTMLResponse)
     def today(request: Request):
-        newest = db.one("SELECT * FROM days ORDER BY day DESC LIMIT 1")
+        newest = db.one(f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1")
         found = letter.content(db, newest["day"]) if newest else None
         return page(request, "today.html", "today", day=newest, page=found)
 

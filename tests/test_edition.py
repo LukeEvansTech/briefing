@@ -129,16 +129,71 @@ def test_failed_ranking_writes_nothing(settings, db):
     assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
 
 
-def test_no_candidates_sends_nothing(settings, db):
-    s = settings(
-        BRIEFING_SMTP_HOST="mail.example.test",
-        BRIEFING_MAIL_FROM="a@example.test",
-        BRIEFING_MAIL_TO="b@example.test",
+def test_no_candidates_leaves_the_day_unbuilt(settings, db):
+    s = settings()
+    run_id, said = edition.run(db, s, model=data.Model(answer), read=lambda _u: "")
+    assert said == edition.NOTHING_TO_BUILD
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    row = db.one("SELECT status, alerts FROM edition_runs WHERE id = ?", run_id)
+    assert row["status"] == "success" and row["alerts"] == edition.NOTHING_TO_BUILD
+    sorted_items(db, 2)  # the sources arrive later the same day
+    _, said = edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    assert said == "built"
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL")["n"] == 2
+
+
+def test_a_day_row_with_no_items_is_unbuilt(settings, db):
+    import datetime as dt
+
+    s = settings(BRIEFING_EDITION_SCHEDULE="15 6 * * *")
+    day = edition.today(s.common.timezone)
+    db.run(
+        "INSERT INTO days (day, built_at, counts, mail_state) VALUES (?, '2000-01-01 00:00:00',"
+        " '{}', ?)",
+        day,
+        letter.NOTHING,
     )
-    sent = []
-    _, said = edition.run(db, s, model=data.Model(answer), read=lambda _u: "")
-    assert said == letter.NOTHING and not sent
-    assert db.one("SELECT mail_state FROM days")["mail_state"] == letter.NOTHING
+    late = dt.datetime.fromisoformat(f"{day}T23:59:00+00:00")
+    assert edition.catch_up_due(db, s, late)
+    sorted_items(db, 2)
+    _, said = edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    assert said == "built"  # not "already built", and its window is now, not 2000
+    row = db.one("SELECT built_at, mail_state FROM days")
+    assert row["built_at"] > "2000-01-01 00:00:00" and row["mail_state"] == ""
+    assert not edition.catch_up_due(db, s, late)
+
+
+def test_a_rebuild_of_an_unbuilt_day_is_a_first_build(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+    day = edition.today(s.common.timezone)
+    assert len(edition.dry_run(db, s, day, rebuild=True, model=data.Model(answer))) == 2
+    _, said = edition.run(
+        db, s, day=day, rebuild=True, mail=False, model=data.Model(answer), read=lambda _u: ""
+    )
+    assert said == "built"
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"] == 2
+
+
+def test_a_rebuild_takes_the_days_items_and_newer_ones(settings, db):
+    s = settings()
+    first = sorted_items(db, 2)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    db.run("UPDATE items SET fetched = '2000-01-01 00:00:00'")  # the day's own, long ago
+    db.run("UPDATE days SET built_at = '2000-01-01 00:00:01'")
+    sid = data.source(db, "Later", "https://later.example/feed")
+    later = data.items(db, sid, data.entries(2, prefix="Later"))
+    db.run(
+        f"UPDATE items SET sorted_at = fetched, section = 'ai', story = 'later ' || id"
+        f" WHERE id IN ({later[0]}, {later[1]})"
+    )
+    _, said = edition.run(
+        db, s, day=day, rebuild=True, mail=False, model=data.Model(answer), read=lambda _u: ""
+    )
+    assert said == "built"
+    got = {r["id"] for r in db.all("SELECT id FROM items WHERE day = ?", day)}
+    assert got == set(first) | set(later)
 
 
 def test_mail_order_and_links(settings, db):
@@ -330,6 +385,9 @@ def test_catch_up_only_after_todays_slot(settings, db):
     assert not edition.catch_up_due(db, s, early)  # yesterday's run was missed, but wait
     assert edition.catch_up_due(db, s, late)
     db.run("INSERT INTO days (day, built_at) VALUES ('2026-12-10', '2026-12-10 06:15:00')")
+    assert edition.catch_up_due(db, s, late)  # a row with no items is no edition
+    (item,) = data.items(db, data.source(db), data.entries(1))
+    db.run("UPDATE items SET day = '2026-12-10' WHERE id = ?", item)
     assert not edition.catch_up_due(db, s, late)
 
 
@@ -659,3 +717,9 @@ def test_a_rebuilt_day_is_unsent_until_it_is_mailed_again(settings, db):
         db, s, day=day, rebuild=True, mail=False, model=data.Model(answer), read=lambda _u: ""
     )
     assert db.one("SELECT mail_state FROM days")["mail_state"] == ""
+
+
+def test_a_run_with_nothing_to_build_is_not_a_delivered_edition(settings, db):
+    s = settings()
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    assert edition.EDITION.last_success(db, edition.DELIVERED) == 0.0
