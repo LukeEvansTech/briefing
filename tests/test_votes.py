@@ -71,3 +71,16 @@ def test_deleting_a_source_takes_its_votes_out_of_the_topic_scores(db):
     assert sources.delete(db, sid, v) == "deleted"
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE source_id = ?", sid)["n"] == 0
     assert topic_scores(db)["ai"] == -1.0
+
+
+def test_a_vote_before_sorting_counts_once_the_item_is_sorted(db):
+    import json
+
+    from briefing import sort
+
+    sid = data.source(db)
+    (a,) = data.items(db, sid, data.entries(1))
+    votes.vote(db, a, 1, version(db, a))  # from Search, before the item has a section
+    assert "ai" not in topic_scores(db)
+    sort.run(db, data.Model(json.dumps({"items": [{"id": a, "section": "ai"}]})))
+    assert topic_scores(db)["ai"] == 1.0

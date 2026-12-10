@@ -17,7 +17,7 @@ from fieldkit.db import DB
 from fieldkit.runs import now
 
 from . import db as store
-from . import models
+from . import models, votes
 from .config import SECTIONS, SLUGS
 
 log = logging.getLogger(__name__)
@@ -176,6 +176,13 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
                         item_id,
                     ),
                 )
+            voted = c.execute(
+                "SELECT DISTINCT section FROM items WHERE vote != 0 AND sorted_at = ?"
+                f" AND id IN ({','.join('?' * len(verdicts))})",  # nosec B608: placeholders only
+                (stamp, *verdicts),
+            ).fetchall()
+            for row in voted:  # a vote given before the item had a section counts now
+                votes.relearn_topic(c, row["section"])
         sorted_n += len(verdicts)
         if len(verdicts) < len(batch):
             failed += 1  # the rest are asked again next time
