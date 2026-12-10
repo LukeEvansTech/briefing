@@ -308,9 +308,9 @@ def trimmed(text: str, cap: int = FALLBACK_MAX) -> str:
     if len(text) <= cap:
         return text
     cut = text[:cap]
-    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind(".\u201d "))
+    end = max(cut.rfind(m) + len(m) - 1 if m in cut else -1 for m in (". ", "! ", "? ", ".\u201d "))
     if end > 0:
-        return cut[: end + 1]
+        return cut[:end]
     return cut[: cut.rfind(" ")].rstrip(",;:") + "…" if " " in cut else cut[: cap - 1] + "…"
 
 

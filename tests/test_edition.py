@@ -547,3 +547,5 @@ def test_a_failed_summary_is_asked_again_then_trimmed_feed_text():
     assert edition.trimmed(long).endswith("here.") and len(edition.trimmed(long)) <= 400
     assert edition.trimmed("one two " * 100).endswith("…")
     assert edition.trimmed("") == ""
+    quoted = "He said \u201cgo.\u201d " + "x" * 450
+    assert edition.trimmed(quoted) == "He said \u201cgo.\u201d"
