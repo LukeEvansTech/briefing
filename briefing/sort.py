@@ -118,15 +118,22 @@ def _where(window: Window) -> tuple[str, list[Any]]:
     return "i.sorted_at IS NULL AND i.fetched > ? AND i.fetched <= ?", list(window)
 
 
-def unsorted(db: DB, limit: int, before: int | None = None, window: Window = None) -> list[Any]:
-    """Items waiting to be sorted, newest first."""
+def unsorted(
+    db: DB, limit: int, before: tuple[str, int] | None = None, window: Window = None
+) -> list[Any]:
+    """Items waiting to be sorted, newest first: by published time (fetched when there is
+    none), then id. ``before`` is the (``newest``, ``id``) of the last item already asked."""
     cond, args = _where(window)
+    when = "COALESCE(i.published, i.fetched)"
+    after = ""
+    if before is not None:
+        after = f" AND ({when} < ? OR ({when} = ? AND i.id < ?))"
+        args = [*args, before[0], before[0], before[1]]
     return db.all(
-        "SELECT i.id, i.title, i.text, s.title AS source_title, s.section AS hint"
-        f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {cond}"  # nosec B608
-        " AND i.id < ? ORDER BY i.id DESC LIMIT ?",
+        f"SELECT i.id, i.title, i.text, s.title AS source_title, s.section AS hint, {when} AS newest"
+        f" FROM items i JOIN sources s ON s.id = i.source_id WHERE {cond}{after}"  # nosec B608
+        f" ORDER BY {when} DESC, i.id DESC LIMIT ?",
         *args,
-        before if before is not None else 2**62,
         limit,
     )
 
@@ -142,13 +149,13 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
     sorted, batches that failed)."""
     kit, customer = store.lines(db, "kit"), store.lines(db, "customer")
     sorted_n = failed = asked = 0
-    before: int | None = None
+    before: tuple[str, int] | None = None
     while asked < limit:
         batch = unsorted(db, min(BATCH, limit - asked), before, window)
         if not batch:
             break
         asked += len(batch)
-        before = batch[-1]["id"]  # a batch that fails waits for the next run, not the rest
+        before = (batch[-1]["newest"], batch[-1]["id"])  # a batch that fails waits for the next run, not the rest
         ids = {r["id"] for r in batch}
 
         def usable(answer: dict, ids: set[int] = ids) -> bool:

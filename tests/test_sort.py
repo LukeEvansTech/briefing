@@ -150,3 +150,22 @@ def test_limit_takes_the_newest_first(db):
     left = [r["id"] for r in db.all("SELECT id FROM items WHERE sorted_at IS NULL ORDER BY id")]
     assert left == ids[:18]
     assert sort.waiting(db) == 18
+
+
+def test_newest_means_newest_published_not_the_highest_id(db):
+    sid = data.source(db)
+    made = data.entries(30)
+    for k, e in enumerate(made):  # a later k is published later
+        e.published = f"2026-12-09 {k // 60:02d}:{k % 60:02d}:00"
+    data.items(db, sid, made)  # a feed is stored newest first, so the newest get the lowest ids
+
+    def answer(prompt):
+        asked = [n for n in range(30) if f'"Story number {n}"' in prompt]
+        rows = db.all("SELECT id, title FROM items")
+        ids = [r["id"] for r in rows if int(r["title"].rsplit(" ", 1)[1]) in asked]
+        return json.dumps({"items": [{"id": i, "section": "ai"} for i in ids]})
+
+    assert sort.run(db, data.Model(answer), limit=12) == (12, 0)
+    done = {int(r["title"].rsplit(" ", 1)[1]) for r in db.all(
+        "SELECT title FROM items WHERE sorted_at IS NOT NULL")}
+    assert done == set(range(18, 30))
