@@ -106,16 +106,21 @@ def store(
                     f"Stored the newest {PER_READ} new items of this read; the rest were left out."
                 )
                 break
+            if not e.published and undated >= UNDATED:  # dated ones come first: none is lost
+                seen = c.execute(
+                    "SELECT 1 FROM items WHERE source_id = ? AND guid = ?", (source_id, e.guid)
+                ).fetchone()
+                if not seen:
+                    note = f"Stored {UNDATED} new undated items of this read; the rest wait."
+                    break
+                continue
             cur = c.execute(
                 "INSERT OR IGNORE INTO items (source_id, guid, url, title, text, author,"
                 " published, fetched) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (source_id, e.guid, e.url, e.title, e.text, e.author, e.published, stamp),
             )
             added += cur.rowcount
-            if not e.published:
-                undated += cur.rowcount
-                if undated >= UNDATED:  # dated ones come first, so nothing newer is lost
-                    break
+            undated += cur.rowcount if not e.published else 0
     return added, note
 
 

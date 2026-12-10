@@ -179,8 +179,14 @@ def test_undated_entries_ten_new_a_read(settings, db):
     assert {r["guid"] for r in db.all("SELECT guid FROM items")} == {
         e.guid for e in first[: fetch.UNDATED]
     }
+    sid = db.one("SELECT id FROM sources")["id"]
+    assert "undated" in db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"]
     fetch.run(db, s, reader=Fine(first))  # seen ones are not counted, unseen ones come next
     assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 2 * fetch.UNDATED
+    # the cap note is only for unseen entries left out
+    assert fetch.store(db, sid, first[: 2 * fetch.UNDATED]) == (0, "")
+    other = data.source(db, "Other", "https://other.example/feed")
+    assert fetch.store(db, other, first[: fetch.UNDATED]) == (fetch.UNDATED, "")
 
 
 def test_max_age_is_a_setting(monkeypatch):
