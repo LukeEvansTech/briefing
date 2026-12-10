@@ -13,7 +13,7 @@
 </form>
 {%- if rows %}
 <section class="panel"><table>
-  <thead><tr><th>Source</th><th>Section</th><th>Last 7 days</th><th>Last read</th><th>Score</th><th>Reading</th><th>Change</th></tr></thead>
+  <thead><tr><th>Source</th><th>Section</th><th>Last 24 hours</th><th>Last 7 days</th><th>Last read</th><th>Score</th><th>Reading</th><th>Change</th></tr></thead>
   <tbody>
   {%- for s in rows %}
   <tr id="source-{{ s.id }}">
@@ -21,6 +21,7 @@
       {%- if s.capped %}<p class="muted small">{{ s.capped[20:] }} ({{ p.when(s.capped[:19], relative=true) }})</p>{% endif %}
       {%- if s.last_error %}<p class="failed">{{ s.last_error }}{% if s.fail_count > 1 %} ({{ s.fail_count }} times in a row){% endif %}</p>{% endif %}</td>
     <td data-label="Section">{{ s.section_label }}</td>
+    <td data-label="Last 24 hours" class="num">{{ p.count(s.today, sep=true) }}</td>
     <td data-label="Last 7 days" class="num">{{ p.count(s.week, sep=true) }}</td>
     <td data-label="Last read">{{ p.when(s.last_ok, relative=true) if s.last_ok else "never" }}</td>
     <td data-label="Score" class="num">{{ "%+g" | format(s.score) if s.score else "0" }}</td>

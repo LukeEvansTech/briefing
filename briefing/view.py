@@ -105,7 +105,9 @@ def sources(db: DB, q: Any) -> list[dict]:
     cond = (" WHERE " + " AND ".join(where)) if where else ""
     rows = db.all(
         "SELECT s.*, (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id"
-        "  AND i.fetched >= datetime('now', '-7 days')) AS week"
+        "  AND i.fetched >= datetime('now', '-7 days')) AS week,"
+        " (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id"
+        "  AND i.fetched >= datetime('now', '-1 day')) AS today"
         f" FROM sources s{cond} ORDER BY s.title COLLATE NOCASE, s.id",  # nosec B608
         *args,
     )

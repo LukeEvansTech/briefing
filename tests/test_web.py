@@ -2,7 +2,7 @@
 
 import json
 
-from briefing import edition, sources
+from briefing import edition, sources, view
 
 from . import data
 from .conftest import HOST
@@ -247,3 +247,13 @@ def test_a_deleted_item_id_is_never_reused(db):
     first = data.items(db, sid, data.entries(1))[-1]
     db.run("DELETE FROM items WHERE id = ?", first)
     assert data.items(db, sid, data.entries(1, prefix="Again"))[-1] != first
+
+
+def test_sources_count_the_last_day_and_week(made):
+    c, db, _s = made
+    sid = data.source(db, "Flooding")
+    ids = data.items(db, sid, data.entries(3))
+    db.run("UPDATE items SET fetched = datetime('now', '-3 days') WHERE id = ?", ids[0])
+    row = next(r for r in view.sources(db, {}) if r["id"] == sid)
+    assert (row["today"], row["week"]) == (2, 3)
+    assert "Last 24 hours" in c.get("/sources").text
