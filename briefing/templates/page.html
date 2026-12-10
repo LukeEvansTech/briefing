@@ -1,0 +1,4 @@
+{#- Every Briefing page: the shared layout with the status line. -#}
+{%- extends "fieldkit_base.html" -%}
+{%- import "fieldkit_page.html" as p -%}
+{%- block status %}{{ p.status_line(status_items) }}{% endblock -%}

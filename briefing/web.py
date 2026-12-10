@@ -1,0 +1,376 @@
+"""Pages. Sign-in is the cluster's job: the route sits behind the gateway sign-in. Every write
+is a plain form POST, refused cross-site (``guard.same_origin``), and carries the version the
+page showed, so an out-of-date form changes nothing."""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+import threading
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from fieldkit import api, design, guard, metrics, pages, runs, scheduler
+from fieldkit.db import DB
+
+from . import db as store
+from . import edition, fetch, letter, sources, view, votes
+from .config import SECTIONS, Settings
+from .db import EDITION, EDITION_LOCK, FETCH, FETCH_LOCK, open_db
+
+HERE = Path(__file__).parent
+APP = "briefing"
+IDENTITY = letter.IDENTITY
+TABS = [
+    ("today", "Today", "/"),
+    ("days", "Days", "/days"),
+    ("sources", "Sources", "/sources"),
+    ("profile", "Profile", "/profile"),
+    ("runs", "Runs", "/runs"),
+]
+ITEMS = ("item", "items")
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+LOCAL = re.compile(r"/(?![/\\])[\x21-\x7e]*")
+NOTES = {
+    "saved": ("ok", "Saved."),
+    "unchanged": ("", "Nothing changed."),
+    "stale": (
+        "warn",
+        "This page was out of date, so nothing was changed. Here is how it stands now.",
+    ),
+    "added": ("ok", "Source added."),
+    "deleted": ("ok", "Source removed."),
+}
+RUN_CODES = {
+    "started": ("ok", "Started."),
+    "busy": ("warn", "That job is already running."),
+    "built": ("", "Today's edition is already built."),
+}
+
+
+def dayname(day: str) -> str:
+    """An edition's day as words: ``Thu 10 Dec 2026``. A day is already local, so it is never
+    moved between zones."""
+    try:
+        d = dt.date.fromisoformat(day)
+    except (TypeError, ValueError):
+        return str(day)
+    return f"{d:%a} {d.day} {d:%b %Y}"
+
+
+def back_to(text: str, default: str = "/") -> str:
+    """A page of this app to return to after a form, never another site."""
+    return text if LOCAL.fullmatch(text or "") else default
+
+
+def page_number(request: Request) -> int:
+    text = request.query_params.get("page", "1")
+    if not (text.isascii() and text.isdigit() and 0 < len(text) < 10 and int(text) > 0):
+        raise HTTPException(400, "Page must be a whole number from 1.")
+    return int(text)
+
+
+def redirect(path: str, note: str, anchor: str = "") -> RedirectResponse:
+    sep = "&" if "?" in path else "?"
+    return RedirectResponse(f"{path}{sep}note={note}{anchor}", status_code=303)
+
+
+def create_app(  # pylint: disable=too-many-locals,too-many-statements
+    s: Settings, opened: DB | None = None, start_scheduler: bool = False
+) -> FastAPI:
+    db = opened or open_db(s.common.db_path)
+    tz = s.common.timezone
+    app = FastAPI(
+        title="briefing",
+        docs_url=None,
+        redoc_url=None,
+        # No login here, so no CSRF cookie: a write another site made the browser send is refused.
+        dependencies=[Depends(guard.same_origin)],
+    )
+    hosts = guard.allowed_hosts(s.allowed_hosts, s.common.public_url)
+    guard.warn_if_open(hosts, setting="BRIEFING_ALLOWED_HOSTS")
+    # Closed by default: with no host configured only this machine's own names are served.
+    app.add_middleware(guard.HostGuard, hosts=hosts or frozenset())
+    tpl = Jinja2Templates(directory=HERE / "templates")
+    pages.register(tpl.env, IDENTITY, TABS, tz=tz)
+    tpl.env.globals["sections"] = SECTIONS
+    tpl.env.filters["dayname"] = dayname
+    design.mount(app)
+
+    def status_items() -> list[tuple[str, str]]:
+        last = db.one(
+            f"SELECT * FROM {FETCH.runs} WHERE trigger != ? ORDER BY id DESC LIMIT 1",  # nosec B608
+            fetch.SORT,
+        )
+        made = db.one("SELECT * FROM days ORDER BY day DESC LIMIT 1")
+        items = [
+            pages.run_item(
+                last, runs.busy(db, FETCH_LOCK), "Last fetch", "Fetching now", "No fetch yet"
+            )
+        ]
+        if runs.busy(db, EDITION_LOCK):
+            items.append(("", "Building the edition now"))
+        elif made:
+            state = made["mail_state"] or "not mailed"
+            items.append(("", f"Last edition {dayname(made['day'])}: {state}"))
+        return items
+
+    def page(request: Request, name: str, nav: str, **ctx: Any) -> Any:
+        said = NOTES.get(request.query_params.get("note", ""))
+        base = {
+            "version": s.common.version,
+            "sign_out_url": s.common.sign_out_url,
+            "nav": nav,
+            "status_items": status_items(),
+            "notices": [said] if said else [],
+            "here": request.url.path + (f"?{request.url.query}" if request.url.query else ""),
+        }
+        return tpl.TemplateResponse(request, name, {**base, **ctx})
+
+    @app.get("/", response_class=HTMLResponse)
+    def today(request: Request):
+        newest = db.one("SELECT * FROM days ORDER BY day DESC LIMIT 1")
+        found = letter.content(db, newest["day"]) if newest else None
+        return page(request, "today.html", "today", day=newest, page=found)
+
+    @app.get("/days", response_class=HTMLResponse)
+    def days(request: Request):
+        found = view.days(db, page_number(request))
+        return page(request, "days.html", "days", **found)
+
+    @app.get("/days/{day}", response_class=HTMLResponse)
+    def one_day(request: Request, day: str):
+        row = db.one("SELECT * FROM days WHERE day = ?", day) if DAY.fullmatch(day) else None
+        if row is None:
+            raise pages.not_found("No edition for that day.", "Open Days", "/days")
+        q = request.query_params
+        if q.get("item", "").isdigit():  # a link from Search: open the page that shows it
+            n = view.day_page_of(db, day, int(q["item"])) or 1
+            return RedirectResponse(f"/days/{day}?page={n}#item-{q['item']}", status_code=303)
+        found = view.day_items(db, day, q, page_number(request))
+        query = {k: q[k] for k in ("section", "source", "picks", "unvoted") if q.get(k)}
+        return page(
+            request, "day.html", "days", day=row, query=query, counts=letter.counts(row), **found
+        )
+
+    @app.get("/search", response_class=HTMLResponse)
+    def search(request: Request, q: str = ""):
+        found = view.search(db, q, page_number(request))
+        return page(request, "search.html", "today", q=q, **found)
+
+    @app.post("/items/{item_id}/vote")
+    def vote(item_id: int, vote: int = Form(...), version: int = Form(...), back: str = Form("/")):
+        if vote not in (1, -1):
+            raise HTTPException(400, "A vote is up or down.")
+        said = votes.vote(db, item_id, vote, version)
+        if said == "missing":
+            raise pages.not_found("No such item.", "Open Today", "/")
+        return redirect(back_to(back), said, f"#item-{item_id}")
+
+    @app.get("/sources", response_class=HTMLResponse)
+    def source_list(request: Request):
+        q = request.query_params
+        query = {k: q[k] for k in ("section", "enabled", "failing") if q.get(k)}
+        return page(
+            request,
+            "sources.html",
+            "sources",
+            rows=view.sources(db, q),
+            query=query,
+            reddit_on=reddit_ok(),
+            form={},
+            error="",
+        )
+
+    def reddit_ok() -> bool:
+        """False only when a Reddit source is listed but cannot be read."""
+        return s.reddit_on or not db.one("SELECT 1 FROM sources WHERE kind = 'reddit' LIMIT 1")
+
+    def check_source(f: dict) -> None:
+        """Read a new source once before it is saved; raises ValueError with what went wrong."""
+        if f["kind"] == "reddit" and not s.reddit_on:
+            return  # cannot be read until Reddit has credentials; the page says so
+        try:
+            fetch.Reader(s).read({**f, "etag": None, "modified": None})
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            raise ValueError(f"It could not be read: {fetch.reason(e)}.") from None
+
+    @app.post("/sources", response_class=HTMLResponse)
+    def add_source(  # pylint: disable=too-many-arguments
+        request: Request,
+        kind: str = Form("rss"),
+        title: str = Form(""),
+        url: str = Form(""),
+        section: str = Form("other"),
+        limit: str = Form("5"),
+    ):
+        shown_url = "" if sources.signed_in(url) else url  # never echo a password back
+        form = {"kind": kind, "title": title, "url": shown_url, "section": section, "limit": limit}
+        try:
+            n = int(limit) if limit.strip().isdigit() else 0
+            sources.add(db, sources.clean(kind, title, url, section, n), check_source)
+        except ValueError as e:
+            return page(
+                request,
+                "sources.html",
+                "sources",
+                rows=view.sources(db, {}),
+                query={},
+                reddit_on=reddit_ok(),
+                form=form,
+                error=str(e),
+            )
+        return redirect("/sources", "added")
+
+    @app.post("/sources/{source_id}/enabled")
+    def set_enabled(
+        source_id: int,
+        enabled: int = Form(...),
+        version: int = Form(...),
+        back: str = Form("/sources"),
+    ):
+        said = sources.change(db, source_id, version, {"enabled": int(bool(enabled))})
+        return redirect(back_to(back, "/sources"), said if said != "missing" else "stale")
+
+    @app.post("/sources/{source_id}/edit")
+    def edit_source(
+        source_id: int, section: str = Form(...), limit: int = Form(...), version: int = Form(...)
+    ):
+        if section not in dict(SECTIONS) or not 1 <= limit <= 100:
+            raise HTTPException(400, "Section or limit is not one of the choices.")
+        said = sources.change(db, source_id, version, {"section": section, "limit_n": limit})
+        return redirect("/sources", said if said != "missing" else "stale")
+
+    @app.post("/sources/{source_id}/delete")
+    def delete_source(source_id: int, version: int = Form(...)):
+        said = sources.delete(db, source_id, version)
+        return redirect("/sources", said if said != "missing" else "stale")
+
+    @app.get("/profile", response_class=HTMLResponse)
+    def profile(request: Request):
+        texts = {n: store.text(db, n) for n in store.TEXTS}
+        return page(request, "profile.html", "profile", texts=texts, **view.learned(db))
+
+    @app.post("/profile/{name}")
+    def save_profile(name: str, value: str = Form(""), version: int = Form(...)):
+        if name not in store.TEXTS:
+            raise pages.not_found("No such text.", "Open Profile", "/profile")
+        if store.text(db, name)["text"] == value.replace("\r\n", "\n").strip():
+            return redirect("/profile", "unchanged", f"#{name}")
+        ok = store.save_text(db, name, value.replace("\r\n", "\n").strip(), version)
+        return redirect("/profile", "saved" if ok else "stale", f"#{name}")
+
+    def runs_context(other: str):
+        def ctx(_request: Request) -> dict:
+            return {
+                "nav": "runs",
+                "version": s.common.version,
+                "sign_out_url": s.common.sign_out_url,
+                "other": other,
+                "run_codes": RUN_CODES,
+            }
+
+        return ctx
+
+    pages.runs_page(
+        app,
+        tpl,
+        db=db,
+        ledger=FETCH,
+        items=ITEMS,
+        tz=tz,
+        template="runs.html",
+        schedule=lambda: s.fetch_schedule if start_scheduler and s.scheduler else None,
+        alive=lambda _row: runs.busy(db, FETCH_LOCK),
+        run_now=None,
+        title="Fetches",
+        context=runs_context("editions"),
+        source_seconds=True,
+    )
+    pages.runs_page(
+        app,
+        tpl,
+        db=db,
+        path="/runs/editions",
+        ledger=EDITION,
+        items=("item", "items"),
+        tz=tz,
+        template="runs.html",
+        schedule=lambda: s.edition_schedule if start_scheduler and s.scheduler else None,
+        alive=lambda _row: runs.busy(db, EDITION_LOCK),
+        run_now=None,
+        title="Editions",
+        context=runs_context("fetches"),
+        columns=[("Mail", "alerts")],
+    )
+    pages.run_now(app, start=lambda t: fetch.start(db, s, t), path="/runs/now", back="/runs")
+    pages.run_now(
+        app,
+        start=lambda t: edition.start(db, s, t),
+        path="/runs/editions/now",
+        back="/runs/editions",
+    )
+
+    def gauges() -> dict:
+        return {
+            "last_edition_success_timestamp_seconds": EDITION.last_success(
+                db, "status = 'success'"
+            ),
+            "sources_failing": db.one(
+                "SELECT COUNT(*) AS n FROM sources WHERE enabled = 1 AND fail_count > 0"
+            )["n"],
+            "items_total": db.one("SELECT COUNT(*) AS n FROM items")["n"],
+            "model_spend_usd_total": float(db.get("model_spend", 0.0)),
+        }
+
+    metrics.mount(
+        app,
+        APP,
+        s.common.version,
+        lambda: FETCH.last_success(db, fetch.DELIVERED),
+        gauges,
+        what="Finish time of the last fetch in which at least one source was read.",
+        last_success_name="last_fetch_success_timestamp_seconds",
+    )
+    # No phone routes in this version: this marks the device routes as already added, so
+    # api.mount leaves them out.
+    app.fk_devices = True  # type: ignore[attr-defined]
+    api.mount(
+        app,
+        name=APP,
+        version=s.common.version,
+        db=db,
+        ledger=FETCH,
+        next_run=(
+            (lambda: scheduler.next_time(s.fetch_schedule, tz))
+            if start_scheduler and s.scheduler
+            else None
+        ),
+        delivered=fetch.DELIVERED,
+        items=ITEMS,
+        alive=lambda _row: runs.busy(db, FETCH_LOCK),
+    )
+    pages.errors(app, tpl, version=s.common.version)
+
+    if start_scheduler and s.scheduler:
+        start_jobs(db, s)
+    return app
+
+
+def start_jobs(db: DB, s: Settings) -> None:
+    """The schedules, and a catch-up for a run a restart cost. The edition is caught up only
+    once today's own time has passed, so a start before it never builds today's early."""
+    tz = s.common.timezone
+    scheduler.start(s.fetch_schedule, tz, lambda: fetch.run(db, s), "fetch")
+    scheduler.start(s.edition_schedule, tz, lambda: edition.run(db, s), "edition")
+
+    def catch_up() -> None:
+        if scheduler.missed(s.fetch_schedule, tz, fetch.last_started(db)):
+            fetch.run(db, s, "start")
+        if edition.catch_up_due(db, s):
+            edition.run(db, s, "start")
+
+    threading.Thread(target=catch_up, name="catch-up", daemon=True).start()

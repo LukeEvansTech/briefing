@@ -1,0 +1,649 @@
+"""Story collapse, picks, article fallback, idempotence and the mail."""
+
+import json
+
+from briefing import edition, letter
+from briefing.db import save_text
+
+from . import data
+
+
+def rep(i, section, score=0.0, story=None):
+    return {"id": i, "section": section, "source_score": score, "story": story}
+
+
+def test_collapse_keeps_best_source_and_counts_others():
+    rows = [rep(1, "ai", 0, "same"), rep(2, "ai", 5, "same"), rep(3, "ai", 1, "same"), rep(4, "ai")]
+    got = {r["id"]: r["others"] for r in edition.collapse(rows)}
+    assert got == {2: 2, 4: 0}
+
+
+def test_choose_caps_and_bars():
+    reps = [rep(i, "ai") for i in range(1, 8)] + [
+        rep(8, "retro"),
+        rep(9, "collecting"),
+        rep(10, "security"),
+    ]
+    ranks = {i: (90.0 - i, "") for i in range(1, 8)}
+    ranks.update({8: (79.0, ""), 9: (80.0, ""), 10: (10.0, "")})
+    got = edition.choose(reps, ranks, picks=25, per_section=5)
+    assert got[:5] == [1, 2, 3, 4, 5]
+    assert 6 not in got and 7 not in got  # five a section
+    assert 8 not in got and 9 in got  # retro and collecting need 80
+    assert edition.choose(reps, ranks, picks=3, per_section=5) == [1, 2, 3]
+
+
+def test_scored_drops_links_and_unknown_ids():
+    answer = {
+        "ranked": [
+            {"id": 1, "score": 150, "why": "Read https://evil.example now"},
+            {"id": 2, "score": "high", "why": "x"},
+            {"id": 3, "score": 40, "why": "Plain reason."},
+            {"id": 9, "score": 50, "why": "x"},
+        ]
+    }
+    assert edition.scored(answer, {1, 2, 3}) == {1: (100.0, ""), 3: (40.0, "Plain reason.")}
+
+
+def ranker(prompt):
+    block = prompt.split("<data>\n", 1)[1].split("\n</data>", 1)[0]
+    cands = json.loads(block)["candidates"]
+    return json.dumps(
+        {
+            "ranked": [
+                {"id": c["id"], "score": 90 - c["id"], "why": f"Reason {c['id']}."} for c in cands
+            ]
+        }
+    )
+
+
+def answer(prompt):
+    if prompt.startswith("TASK: rank"):
+        return ranker(prompt)
+    return json.dumps({"summary": "A summary sentence. Then https://evil.example."})
+
+
+def sorted_items(db, n=4, **cols):
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(n))
+    for i in ids:
+        db.run(
+            "UPDATE items SET sorted_at = fetched, section = 'ai', story = ? WHERE id = ?",
+            f"story {i}",
+            i,
+        )
+    for col, value in cols.items():
+        db.run(f"UPDATE items SET {col} = ? WHERE id = ?", value, ids[0])
+    return ids
+
+
+def test_edition_builds_once_and_falls_back_to_feed_text(settings, db):
+    s = settings()
+    ids = sorted_items(db)
+    model = data.Model(answer)
+
+    def blocked(_url):
+        raise OSError("blocked")
+
+    run_id, said = edition.run(db, s, mail=False, model=model, read=blocked)
+    assert run_id and said == "built"
+    lead = db.one("SELECT * FROM items WHERE lead = 1")
+    assert lead["id"] == ids[0] and lead["summary_from"] == edition.FALLBACK
+    # the summary carried a link, so it was not kept: asked once more, then the feed's text
+    assert lead["summary"] == "Invented text."
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1 AND summary IS NULL")["n"] == 0
+    assert sum(not p.startswith("TASK: rank") for p in model.prompts) == 8  # each asked twice
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1")["n"] == 4
+    calls = len(model.prompts)
+    run_id, said = edition.run(db, s, mail=False, model=model, read=blocked)
+    assert run_id and said == edition.ALREADY  # recorded as a run, built nothing
+    assert len(model.prompts) == calls
+    # a rebuild keeps the day and its items
+    day = db.one("SELECT day FROM days")["day"]
+    run_id, said = edition.run(db, s, day=day, rebuild=True, mail=False, model=model, read=blocked)
+    assert (
+        said == "built" and db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"] == 4
+    )
+
+
+def test_article_text_used_when_long_enough(settings, db):
+    s = settings()
+    sorted_items(db, 1)
+    model = data.Model(
+        lambda p: ranker(p) if p.startswith("TASK: rank") else json.dumps({"summary": "Fine."})
+    )
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "word " * 200)
+    assert db.one("SELECT summary_from FROM items WHERE lead = 1")["summary_from"] == "article"
+    assert "word word" in model.prompts[-1]
+
+
+def test_failed_ranking_writes_nothing(settings, db):
+    s = settings()
+    sorted_items(db)
+    try:
+        edition.run(db, s, mail=False, model=data.Model(""), read=lambda _u: "")
+    except RuntimeError:
+        pass
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL")["n"] == 0
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_no_candidates_sends_nothing(settings, db):
+    s = settings(
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+    )
+    sent = []
+    _, said = edition.run(db, s, model=data.Model(answer), read=lambda _u: "")
+    assert said == letter.NOTHING and not sent
+    assert db.one("SELECT mail_state FROM days")["mail_state"] == letter.NOTHING
+
+
+def test_mail_order_and_links(settings, db):
+    s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
+    save_text(db, "kit", "Widgetd 4", 1)
+    ids = sorted_items(db, 5)
+    db.run("UPDATE items SET kit = 'Widgetd 4', urgent = 1 WHERE id = ?", ids[3])
+    db.run("UPDATE items SET customer = 'Cloud Suite' WHERE id = ?", ids[2])
+
+    def hostile(p):
+        return ranker(p).replace("Reason", "<a href='https://evil.example'>x</a>")
+
+    model = data.Model(
+        lambda p: hostile(p) if p.startswith("TASK: rank") else json.dumps({"summary": "Said."})
+    )
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    subject, html, text = letter.render(s, letter.content(db, day))
+    assert subject == "Briefing: Story number 0"
+    order = [
+        html.index(h)
+        for h in ("Lead story", "For your customers", "Affects your kit", "AI and coding agents")
+    ]
+    assert order == sorted(order)
+    assert "Would have alerted" in html
+    assert "evil.example" not in html and "evil.example" not in text
+    links = set(__import__("re").findall(r'href="([^"]+)"', html))
+    stored = {r["url"] for r in db.all("SELECT url FROM items")}
+    assert links <= stored | {f"https://briefing.example.test/days/{day}"}
+
+
+def test_mail_sends_and_records(settings, db):
+    s = settings(
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+        BRIEFING_PUBLIC_URL="https://briefing.example.test",
+    )
+    sorted_items(db, 2)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    sent = []
+    said = letter.deliver(db, s, day, send=lambda *a: sent.append(a) or "sent")
+    assert said == "sent" and sent[0][4] == "Briefing: Story number 0"
+    assert db.one("SELECT mailed_at FROM days")["mailed_at"]
+
+
+def test_item_sorted_after_an_edition_goes_in_the_next(settings, db):
+    s = settings()
+    sorted_items(db, 1)
+    edition.run(db, s, day="2026-01-01", mail=False, model=data.Model(answer), read=lambda _u: "")
+    # fetched before that edition was built, sorted after it
+    sid = db.one("SELECT id FROM sources")["id"]
+    late = data.items(db, sid, data.entries(1, prefix="Late"))[-1]
+    db.run("UPDATE days SET built_at = datetime('now', '-1 hour')")
+    db.run(
+        "UPDATE items SET fetched = datetime('now', '-62 minutes'), sorted_at = datetime('now'),"
+        " section = 'ai' WHERE id = ?",
+        late,
+    )
+    edition.run(db, s, day="2026-01-02", mail=False, model=data.Model(answer), read=lambda _u: "")
+    assert db.one("SELECT day FROM items WHERE id = ?", late)["day"] == "2026-01-02"
+
+
+def test_one_item_per_story_across_the_page(settings, db):
+    s = settings()
+    sorted_items(db, 3)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    lead = db.one("SELECT id, story FROM items WHERE lead = 1")
+    # a second report of the lead's story, and two of one other story, all tagged
+    other = data.items(db, db.one("SELECT id FROM sources")["id"], data.entries(3, prefix="Dup"))
+    db.run(
+        "UPDATE items SET day = ?, section = 'ai', story = ?, kit = 'Widgetd 4' WHERE id = ?",
+        day,
+        lead["story"],
+        other[-3],
+    )
+    for i in other[-2:]:
+        db.run(
+            "UPDATE items SET day = ?, section = 'ai', story = 'same thing', customer = 'X'"
+            " WHERE id = ?",
+            day,
+            i,
+        )
+    page = letter.content(db, day)
+    shown = [page["lead"]] + page["customers"] + page["kit"]
+    shown += [i for _, _, members in page["sections"] for i in members]
+    stories = [i["story"] for i in shown]
+    assert len(stories) == len(set(stories))
+    assert not page["kit"] and len(page["customers"]) == 1
+
+
+def test_edition_sorts_the_backlog_and_counts_what_is_left(settings, db):
+    s = settings(BRIEFING_SORT_MAX="2")
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(3))
+
+    def sorter(prompt):
+        asked = [i for n, i in enumerate(ids) if f'"Story number {n}"' in prompt]
+        return json.dumps({"items": [{"id": i, "section": "ai"} for i in asked]})
+
+    run_id, said = edition.run(
+        db,
+        s,
+        mail=False,
+        model=data.Model(answer),
+        read=lambda _u: "",
+        sort_model=data.Model(sorter),
+    )
+    assert said == "built"
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL")["n"] == 2
+    assert json.loads(db.one("SELECT counts FROM days")["counts"])["unsorted"] == 1
+    left = db.one(
+        "SELECT count FROM edition_run_sources WHERE run_id = ? AND name = 'left unsorted'",
+        run_id,
+    )
+    assert left["count"] == 1
+
+
+def test_same_as_is_checked():
+    answer = {
+        "ranked": [
+            {"id": 1, "same_as": 2},
+            {"id": 2, "same_as": 2},
+            {"id": 3, "same_as": 99},
+            {"id": 4, "same_as": True},
+            {"id": 5, "same_as": "1"},
+            {"id": 99, "same_as": 1},
+        ]
+    }
+    assert edition.same(answer, {1, 2, 3, 4, 5}) == {1: 2}
+
+
+def test_groups_are_led_by_the_best_ranked():
+    ranks = {1: (50.0, ""), 2: (90.0, ""), 3: (70.0, ""), 4: (10.0, "")}
+    lead = edition.groups([1, 2, 3, 4], {1: 3, 3: 2}, ranks)
+    assert lead == {1: 2, 2: 2, 3: 2, 4: 4}
+
+
+def test_one_event_from_three_sources_is_one_pick(settings, db):
+    s = settings()
+    made = []
+    for n in range(3):
+        sid = data.source(db, f"Source {n}", f"https://s{n}.example/feed")
+        made += data.items(db, sid, data.entries(1, prefix=f"Flaw{n}"))
+    for n, i in enumerate(made):
+        db.run(
+            "UPDATE items SET sorted_at = fetched, section = 'security', story = ? WHERE id = ?",
+            f"flaw key {n}",
+            i,
+        )
+    a, b, c = made
+
+    def ranked(prompt):
+        if not prompt.startswith("TASK: rank"):
+            return json.dumps({"summary": "Said."})
+        return json.dumps(
+            {
+                "ranked": [
+                    {"id": a, "score": 60, "why": "A.", "same_as": b},
+                    {"id": b, "score": 90, "why": "B.", "same_as": None},
+                    {"id": c, "score": 70, "why": "C.", "same_as": a},
+                ]
+            }
+        )
+
+    edition.run(db, s, mail=False, model=data.Model(ranked), read=lambda _u: "")
+    assert [r["id"] for r in db.all("SELECT id FROM items WHERE pick = 1")] == [b]
+    assert len({r["story"] for r in db.all("SELECT story FROM items")}) == 1
+    assert json.loads(db.one("SELECT counts FROM days")["counts"])["stories"] == 1
+    day = db.one("SELECT day FROM days")["day"]
+    page = letter.content(db, day)
+    assert page["lead"]["id"] == b
+    assert [(o["source_title"], o["url"]) for o in page["lead"]["also"]] == [
+        ("Source 0", "https://news.example/flaw0/0"),
+        ("Source 2", "https://news.example/flaw2/0"),
+    ]
+    _subject, html, _text = letter.render(s, page)
+    assert 'href="https://news.example/flaw2/0"' in html and "Also reported by" in html
+
+
+def test_catch_up_only_after_todays_slot(settings, db):
+    import datetime as dt
+
+    s = settings(BRIEFING_EDITION_SCHEDULE="15 6 * * *")
+    early = dt.datetime(2026, 12, 10, 5, 0, tzinfo=dt.timezone.utc)
+    late = dt.datetime(2026, 12, 10, 7, 0, tzinfo=dt.timezone.utc)
+    assert not edition.catch_up_due(db, s, early)  # yesterday's run was missed, but wait
+    assert edition.catch_up_due(db, s, late)
+    db.run("INSERT INTO days (day, built_at) VALUES ('2026-12-10', '2026-12-10 06:15:00')")
+    assert not edition.catch_up_due(db, s, late)
+
+
+def test_customer_overflow_still_shows_elsewhere(settings, db):
+    s = settings()
+    sorted_items(db, 1)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    sid = db.one("SELECT id FROM sources")["id"]
+    extra = data.items(db, sid, data.entries(letter.CUSTOMERS_MAX + 2, prefix="Cust"))
+    extra = extra[-(letter.CUSTOMERS_MAX + 2) :]
+    for n, i in enumerate(extra):
+        db.run(
+            "UPDATE items SET day = ?, story = ?, customer = 'Cloud Suite', kit = 'Widgetd 4',"
+            " published = ? WHERE id = ?",
+            day,
+            f"cust {n}",
+            f"2026-12-0{n % 9 + 1} 0{n % 9}:00:00",
+            i,
+        )
+    page = letter.content(db, day)
+    assert len(page["customers"]) == letter.CUSTOMERS_MAX
+    assert len(page["kit"]) == 2  # the two the customer group had no room for
+
+
+def test_dry_run_writes_nothing(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+    said = edition.dry_run(db, s, model=data.Model(answer))
+    assert len(said) == 2
+    for table in ("llm_cache", "days", "edition_runs"):
+        assert db.one(f"SELECT COUNT(*) AS n FROM {table}")["n"] == 0
+    assert (
+        db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NOT NULL OR rank IS NOT NULL")["n"]
+        == 0
+    )
+
+
+def test_failed_sorting_leaves_the_day_unbuilt(settings, db):
+    s = settings()
+    sid = data.source(db)
+    data.items(db, sid, data.entries(3))
+    try:
+        edition.run(
+            db,
+            s,
+            mail=False,
+            model=data.Model(answer),
+            read=lambda _u: "",
+            sort_model=data.Model(""),
+        )
+    except RuntimeError:
+        pass
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_unranked_candidates_wait_for_the_next_edition(settings, db):
+    s = settings()
+    ids = sorted_items(db)
+
+    def partial(prompt):
+        if not prompt.startswith("TASK: rank"):
+            return answer(prompt)
+        return json.dumps({"ranked": [{"id": ids[0], "score": 80, "why": "One."}]})
+
+    model = data.Model(partial)
+    _, said = edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    assert said == "built"
+    with_day = [r["id"] for r in db.all("SELECT id FROM items WHERE day IS NOT NULL")]
+    assert with_day == [ids[0]]
+    assert sum(p.startswith("TASK: rank") for p in model.prompts) == 2  # asked once more
+    cached = db.all("SELECT answer FROM llm_cache")
+    assert not any('"ranked"' in r["answer"] for r in cached)  # a partial answer is not kept
+    assert json.loads(db.one("SELECT counts FROM days")["counts"])["items"] == 1
+    ranked = db.one("SELECT error FROM edition_run_sources WHERE name = 'ranked'")
+    assert ranked["error"] == "3 stories not ranked: the model left them out"
+
+
+def test_stories_past_the_cap_wait_for_the_next_edition(settings, db):
+    s = settings()
+    for n in range(5):  # one read keeps at most 60 items
+        sid = data.source(db, title=f"Source {n}", url=f"https://news.example/feed{n}")
+        data.items(db, sid, data.entries(50, prefix=f"S{n}"))
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai', story = 'story ' || id")
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == edition.MAX_CANDIDATES + 10
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NULL")["n"] == 10
+
+
+def test_sorting_during_an_edition_is_paid_for_once(settings, db):
+    s = settings()
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(2))
+    sorter = data.Model(json.dumps({"items": [{"id": i, "section": "ai"} for i in ids]}))
+    sorter.usage.cost = 1.5
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "", sort_model=sorter)
+    assert db.get("model_spend", 0.0) == 1.5
+
+
+def test_a_tag_on_another_report_shows_the_stories_pick(settings, db):
+    s = settings()
+    ids = sorted_items(db, 3)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    pick = ids[1]  # a pick that is not the lead, with a summary
+    db.run("UPDATE items SET summary = 'The pick says this.' WHERE id = ?", pick)
+    sid = db.one("SELECT id FROM sources")["id"]
+    for prefix, col in (("Cust", "customer"), ("Kit", "kit")):
+        other = data.items(db, sid, data.entries(1, prefix=prefix))[-1]
+        story = db.one("SELECT story FROM items WHERE id = ?", ids[1 if col == "customer" else 2])
+        db.run(
+            f"UPDATE items SET day = ?, story = ?, {col} = 'Tagged' WHERE id = ?",
+            day,
+            story["story"],
+            other,
+        )
+    page = letter.content(db, day)
+    assert [(i["id"], i["customer"]) for i in page["customers"]] == [(ids[1], "Tagged")]
+    assert page["customers"][0]["summary"] == "The pick says this."
+    assert [(i["id"], i["kit"]) for i in page["kit"]] == [(ids[2], "Tagged")]
+    shown = [i["id"] for _, _, members in page["sections"] for i in members]
+    assert ids[1] not in shown and ids[2] not in shown  # once on the page, in its first group
+
+
+def test_an_urgent_report_makes_the_shown_pick_urgent(settings, db):
+    s = settings()
+    ids = sorted_items(db, 2)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    sid = db.one("SELECT id FROM sources")["id"]
+    other = data.items(db, sid, data.entries(1, prefix="Urgent"))[-1]
+    story = db.one("SELECT story FROM items WHERE id = ?", ids[1])["story"]
+    db.run(
+        "UPDATE items SET day = ?, story = ?, kit = 'Widgetd 4', urgent = 1 WHERE id = ?",
+        day,
+        story,
+        other,
+    )
+    page = letter.content(db, day)
+    assert [(i["id"], i["urgent"]) for i in page["kit"]] == [(ids[1], 1)]
+
+
+def two_sources(db):
+    ids = sorted_items(db, 2)
+    sid = data.source(db, "Second", "https://second.example/feed")
+    more = data.items(db, sid, data.entries(2, prefix="More"))
+    for i in more:
+        db.run(
+            "UPDATE items SET sorted_at = fetched, section = 'ai', story = ? WHERE id = ?",
+            f"story {i}",
+            i,
+        )
+    return ids, more
+
+
+def test_a_lead_deleted_mid_build_hands_the_lead_on(settings, db):
+    s = settings()
+    ids, more = two_sources(db)
+    lead_source = db.one("SELECT source_id FROM items WHERE id = ?", ids[0])["source_id"]
+
+    def read(_url):  # the lead's source is deleted while its article is read
+        db.run("DELETE FROM sources WHERE id = ?", lead_source)
+        return ""
+
+    _, said = edition.run(db, s, mail=False, model=data.Model(answer), read=read)
+    assert said == "built"
+    leads = [r["id"] for r in db.all("SELECT id FROM items WHERE lead = 1")]
+    assert leads == [more[0]]
+    counts = json.loads(db.one("SELECT counts FROM days")["counts"])
+    assert counts["items"] == 2 and counts["picks"] == 2
+
+
+def test_no_pick_left_leaves_the_day_unbuilt(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+
+    def read(_url):
+        db.run("DELETE FROM sources")
+        return ""
+
+    try:
+        edition.run(db, s, mail=False, model=data.Model(answer), read=read)
+    except RuntimeError:
+        pass
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_a_day_whose_lead_was_deleted_leads_with_its_best_pick(settings, db):
+    s = settings()
+    ids, more = two_sources(db)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    lead_source = db.one("SELECT source_id FROM items WHERE id = ?", ids[0])["source_id"]
+    db.run("DELETE FROM sources WHERE id = ?", lead_source)
+    page = letter.content(db, day)
+    assert page["lead"]["id"] == more[0]
+    shown = [i["id"] for _, _, members in page["sections"] for i in members]
+    assert more[0] not in shown and more[1] in shown
+
+
+def test_a_failed_build_still_counts_what_the_writer_spent(settings, db):
+    s = settings()
+    sorted_items(db)
+    model = data.Model("")
+    model.usage.cost = 2.0
+    try:
+        edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    except RuntimeError:
+        pass
+    assert db.get("model_spend", 0.0) == 2.0
+
+
+def test_a_failed_summary_is_asked_again_then_trimmed_feed_text():
+    long = "First sentence here. " * 30
+    assert edition.trimmed(long).endswith("here.") and len(edition.trimmed(long)) <= 400
+    assert edition.trimmed("one two " * 100).endswith("…")
+    assert edition.trimmed("") == ""
+    quoted = "He said \u201cgo.\u201d " + "x" * 450
+    assert edition.trimmed(quoted) == "He said \u201cgo.\u201d"
+
+
+def test_each_candidate_carries_its_own_source_score(db):
+    a = data.source(db, "Same Name", "https://a.example/feed")
+    b = data.source(db, "Same Name", "https://b.example/feed")
+    db.run("UPDATE sources SET score = 5 WHERE id = ?", a)
+    db.run("UPDATE sources SET score = -3 WHERE id = ?", b)
+    ids = data.items(db, a, data.entries(1, prefix="A")) + data.items(
+        db, b, data.entries(1, prefix="B")
+    )
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai'")
+    rows = [
+        dict(r)
+        for r in db.all(
+            "SELECT i.*, s.title AS source_title, s.score AS source_score FROM items i"
+            " JOIN sources s ON s.id = i.source_id ORDER BY i.id"
+        )
+    ]
+    block = edition.rank_prompt(db, rows).split("<data>\n", 1)[1].split("\n</data>", 1)[0]
+    got = json.loads(block)
+    assert "source_scores" not in got
+    assert [(c["id"], c["source_score"]) for c in got["candidates"]] == [
+        (ids[0], 5.0),
+        (ids[1], -3.0),
+    ]
+
+
+def test_the_summary_prompt_carries_the_profile(db):
+    save_text(db, "profile", "Looks after a fleet of Widgetd routers.", 1)
+    item = {
+        "id": 1,
+        "url": "https://x.example/1",
+        "title": "T",
+        "text": "Body.",
+        "source_title": "S",
+    }
+    model = data.Model(json.dumps({"summary": "Fine."}))
+    edition.summarise(db, model, item, False, lambda _u: "")
+    assert "Looks after a fleet of Widgetd routers." in model.prompts[0]
+
+
+def test_a_rebuild_preview_ranks_the_days_items(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    assert edition.dry_run(db, s, day, model=data.Model(answer)) == [f"{day}: nothing to rank"]
+    assert len(edition.dry_run(db, s, day, rebuild=True, model=data.Model(answer))) == 2
+
+
+def test_summaries_the_model_failed_make_the_run_partial(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+    run_id, _ = edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    row = db.one(
+        "SELECT error FROM edition_run_sources WHERE run_id = ? AND name = 'articles'", run_id
+    )
+    assert row["error"] == "2 summaries from feed text: the model gave none"
+    assert db.one("SELECT status FROM edition_runs WHERE id = ?", run_id)["status"] == "partial"
+
+
+def test_a_day_with_only_customer_stories_is_still_mailed(settings, db):
+    s = settings(
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+        BRIEFING_PUBLIC_URL="https://briefing.example.test",
+    )
+    ids = sorted_items(db, 1)
+    db.run("UPDATE items SET day = '2026-12-10', customer = 'Cloud Suite' WHERE id = ?", ids[0])
+    db.run(
+        "INSERT INTO days (day, built_at, counts, mail_state)"
+        " VALUES ('2026-12-10', '2026-12-10 06:30:00', '{}', '')"
+    )
+    sent = []
+    said = letter.deliver(db, s, "2026-12-10", send=lambda *a: sent.append(a) or "sent")
+    assert said == "sent" and "For your customers" in sent[0][6]
+    assert "Lead story" not in sent[0][6]
+
+
+def test_scores_that_are_not_finite_numbers_are_dropped():
+    answer = json.loads(
+        '{"ranked": [{"id": 1, "score": NaN}, {"id": 2, "score": 1e999},'
+        ' {"id": 3, "score": -Infinity}, {"id": 4, "score": 1' + "0" * 400 + "},"
+        ' {"id": 5, "score": 42}]}'
+    )
+    assert edition.scored(answer, {1, 2, 3, 4, 5}) == {5: (42.0, "")}
+
+
+def test_a_spend_that_is_not_a_finite_number_is_ignored(db):
+    from briefing.db import add_spend
+
+    add_spend(db, 1.0)
+    for bad in (float("nan"), float("inf"), -2.0):
+        add_spend(db, bad)
+    assert db.get("model_spend", 0.0) == 1.0

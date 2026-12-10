@@ -1,0 +1,46 @@
+{%- extends "page.html" -%}
+{%- block title %}Profile{% endblock -%}
+{%- set words = {
+  "profile": ("Profile", "Who you are and what you need to know, in your own words. The ranking model reads it every morning."),
+  "kit": ("Kit", "One product or version per line: what you run. An item about one of these goes under Affects your kit."),
+  "customer": ("Customer technology", "One technology per line that your customers run. Changes to these go under For your customers."),
+} -%}
+{%- block main -%}
+{{ p.page_head("Profile", level=1) }}
+<div class="cols">
+{%- for name, (label, help) in words.items() %}
+<section class="panel pad" id="{{ name }}">
+  <form method="post" action="/profile/{{ name }}" class="stack">
+    <input type="hidden" name="version" value="{{ texts[name].version }}">
+    {{ p.textarea("value", label, texts[name].text, rows=10 if name == "profile" else 8, help=help, id="fk-" ~ name) }}
+    <div class="row"><button class="btn" type="submit">Save {{ label | lower }}</button></div>
+  </form>
+</section>
+{%- endfor %}
+</div>
+{{ p.page_head("What the votes taught") }}
+<div class="cols">
+<section class="panel">
+  {{ p.panel_head("Sources liked most", top | length) }}
+  {%- if top %}<ul class="plain">{% for s in top %}<li class="between"><span>{{ s.title }}</span><span class="num">{{ "%+g" | format(s.score) if s.score else "0" }}</span></li>{% endfor %}</ul>
+  {%- else %}{{ p.empty("", "No sources yet.") }}{% endif %}
+</section>
+{%- if bottom %}
+<section class="panel">
+  {{ p.panel_head("Sources liked least", bottom | length) }}
+  <ul class="plain">{% for s in bottom %}<li class="between"><span>{{ s.title }}</span><span class="num">{{ "%+g" | format(s.score) if s.score else "0" }}</span></li>{% endfor %}</ul>
+</section>
+{%- endif %}
+<section class="panel">
+  {{ p.panel_head("Sections") }}
+  <ul class="plain">{% for label, score in topics %}<li class="between"><span>{{ label }}</span><span class="num">{{ "%+g" | format(score) if score else "0" }}</span></li>{% endfor %}</ul>
+</section>
+</div>
+<section class="panel">
+  {{ p.panel_head("Last votes", votes | length) }}
+  {%- if votes %}
+  <ul class="plain">{% for v in votes %}<li><a href="{{ v.url }}" rel="noopener noreferrer">{{ v.title }}</a>
+    <small class="muted">{{ "Up" if v.vote > 0 else "Down" }} · {{ v.source_title }} · {{ p.when(v.voted_at, relative=true) }}</small></li>{% endfor %}</ul>
+  {%- else %}{{ p.empty("No votes yet", "Thumbs up or down on Today teaches the ranking what you want.") }}{% endif %}
+</section>
+{%- endblock -%}

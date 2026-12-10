@@ -1,0 +1,148 @@
+"""What the pages read: one function per page, so the routes stay thin."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from fieldkit import pages
+from fieldkit.db import DB
+
+from . import db as store
+from . import letter
+from .config import LABELS, SLUGS
+from .db import has_fts
+from .sources import shown
+
+PER_PAGE = 50
+ORDER = " ".join(f"WHEN '{s}' THEN {n}" for n, s in enumerate(SLUGS))  # slugs, never input
+WORD = re.compile(r"\w+", re.U)
+
+
+def day_page_of(db: DB, day: str, item_id: int) -> int | None:
+    """The page of the unfiltered day that shows the item, or None when it is not that day's."""
+    ids = [
+        r["id"]
+        for r in db.all(
+            f"SELECT i.id FROM items i WHERE i.day = ? ORDER BY CASE COALESCE(i.section, 'other')"  # nosec B608
+            f" {ORDER} END, i.pick DESC, i.rank DESC, i.id",
+            day,
+        )
+    ]
+    return ids.index(item_id) // PER_PAGE + 1 if item_id in ids else None
+
+
+def day_items(db: DB, day: str, q: Any, page: int) -> dict:
+    """Everything a day carries, grouped by section (picks first), with the page's filters."""
+    where: list[str] = ["i.day = ?"]
+    args: list[Any] = [day]
+    section, source = q.get("section", ""), q.get("source", "")
+    if section in SLUGS:
+        where.append("COALESCE(i.section, 'other') = ?")
+        args.append(section)
+    if source.isdigit():
+        where.append("i.source_id = ?")
+        args.append(int(source))
+    if q.get("picks"):
+        where.append("i.pick = 1")
+    if q.get("unvoted"):
+        where.append("i.vote = 0")
+    cond = " AND ".join(where)  # fixed pieces; values are bound
+    total = db.one(f"SELECT COUNT(*) AS n FROM items i WHERE {cond}", *args)["n"]  # nosec B608
+    pg = pages.pager(page, PER_PAGE, total)
+    rows = db.all(
+        f"{letter.ITEM_SQL} WHERE {cond} ORDER BY CASE COALESCE(i.section, 'other') {ORDER} END,"  # nosec B608
+        " i.pick DESC, i.rank DESC, i.id LIMIT ? OFFSET ?",
+        *args,
+        PER_PAGE,
+        pg.offset,
+    )
+    groups: list[tuple[str, list[dict]]] = []
+    for r in rows:
+        label = LABELS.get(r["section"] or "other", LABELS["other"])
+        if not groups or groups[-1][0] != label:
+            groups.append((label, []))
+        groups[-1][1].append(letter._item(r))  # pylint: disable=protected-access
+    day_sources = db.all(
+        "SELECT DISTINCT s.id, s.title FROM items i JOIN sources s ON s.id = i.source_id"
+        " WHERE i.day = ? ORDER BY s.title",
+        day,
+    )
+    return {
+        "groups": groups,
+        "pg": pg,
+        "sources": [(str(r["id"]), r["title"]) for r in day_sources],
+    }
+
+
+def search(db: DB, text: str, page: int) -> dict:
+    """Items whose title or text holds every word, newest first."""
+    words = WORD.findall(text)[:12]
+    if not words:
+        return {"items": [], "pg": pages.pager(1, PER_PAGE, 0), "how": ""}
+    if has_fts(db):
+        match = " ".join('"' + w.replace('"', "") + '"' for w in words)  # each word a phrase
+        cond, args = "i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)", [match]
+    else:
+        cond = " AND ".join("(i.title LIKE ? OR i.text LIKE ?)" for _ in words)
+        args = [x for w in words for x in (f"%{w}%", f"%{w}%")]
+    total = db.one(f"SELECT COUNT(*) AS n FROM items i WHERE {cond}", *args)["n"]  # nosec B608
+    pg = pages.pager(page, PER_PAGE, total)
+    rows = db.all(
+        f"{letter.ITEM_SQL} WHERE {cond} ORDER BY COALESCE(i.published, i.fetched) DESC, i.id DESC"  # nosec B608
+        " LIMIT ? OFFSET ?",
+        *args,
+        PER_PAGE,
+        pg.offset,
+    )
+    return {"items": [letter._item(r) for r in rows], "pg": pg}  # pylint: disable=protected-access
+
+
+def days(db: DB, page: int) -> dict:
+    total = db.one("SELECT COUNT(*) AS n FROM days")["n"]
+    pg = pages.pager(page, PER_PAGE, total)
+    rows = db.all("SELECT * FROM days ORDER BY day DESC LIMIT ? OFFSET ?", PER_PAGE, pg.offset)
+    return {"days": [{**dict(r), "counts": letter.counts(r)} for r in rows], "pg": pg}
+
+
+def sources(db: DB, q: Any) -> list[dict]:
+    where, args = [], []
+    if q.get("section", "") in SLUGS:
+        where.append("s.section = ?")
+        args.append(q["section"])
+    if q.get("enabled") in ("on", "off"):
+        where.append("s.enabled = ?")
+        args.append(int(q["enabled"] == "on"))
+    if q.get("failing"):
+        where.append("s.fail_count > 0")
+    cond = (" WHERE " + " AND ".join(where)) if where else ""
+    rows = db.all(
+        "SELECT s.*, (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id"
+        "  AND i.fetched >= datetime('now', '-7 days')) AS week,"
+        " (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id"
+        "  AND i.fetched >= datetime('now', '-1 day')) AS today"
+        f" FROM sources s{cond} ORDER BY s.title COLLATE NOCASE, s.id",  # nosec B608
+        *args,
+    )
+    return [
+        {**dict(r), "shown": shown(r["url"]), "section_label": LABELS.get(r["section"], "")}
+        for r in rows
+    ]
+
+
+def learned(db: DB) -> dict:
+    ranked = db.all("SELECT id, title, score FROM sources ORDER BY score DESC, title")
+    topics = store.topic_scores(db)
+    votes = db.all(
+        "SELECT i.id, i.title, i.url, i.day, i.vote, i.voted_at, s.title AS source_title"
+        " FROM items i JOIN sources s ON s.id = i.source_id WHERE i.vote != 0"
+        " ORDER BY i.voted_at DESC LIMIT 50"
+    )
+    return {
+        "top": ranked[:15],
+        "bottom": list(reversed(ranked[-15:])) if len(ranked) > 15 else [],
+        "topics": sorted(
+            ((LABELS[s], topics.get(s, 0.0)) for s in SLUGS), key=lambda t: (-t[1], t[0])
+        ),
+        "votes": votes,
+    }

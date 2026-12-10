@@ -1,0 +1,184 @@
+"""The app's schema and the small reads and writes many modules share.
+
+Times are UTC in ``runs.FORMAT`` (``2026-01-02 07:00:00``), so they sort as text and the shared
+page helpers read them. Items are kept for good. Two run ledgers live beside the tables, one
+per job, each with its own lock: fetches (``fetch_runs``) and editions (``edition_runs``).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+from fieldkit import llm_cache, runs
+from fieldkit.db import DB
+
+FETCH = runs.Ledger(prefix="fetch_")
+EDITION = runs.Ledger(prefix="edition_")
+FETCH_LOCK, EDITION_LOCK = "fetch", "edition"
+SCORE_CAP = 20.0  # a learned score stays within plus or minus this
+TEXTS = ("profile", "kit", "customer")  # the owner's own text, each saved with a version
+
+SCHEMA = FETCH.schema + EDITION.schema + llm_cache.SCHEMA + """
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused, so an old form cannot match a new row
+    kind TEXT NOT NULL CHECK (kind IN ('rss', 'reddit')),
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,              -- for reddit: r/<name>
+    section TEXT NOT NULL DEFAULT 'other',  -- a hint to the sorting model
+    enabled INTEGER NOT NULL DEFAULT 1,
+    limit_n INTEGER NOT NULL DEFAULT 5,     -- reddit: the top N of the day
+    score REAL NOT NULL DEFAULT 0,          -- learned from votes
+    etag TEXT,
+    modified TEXT,
+    last_ok TEXT,
+    last_error TEXT,
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    capped TEXT,                    -- the last read that stored fewer than it carried, and why
+    version INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (kind, url)
+);
+CREATE TABLE IF NOT EXISTS items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused, so an old form cannot match a new row
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    guid TEXT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',  -- the feed's summary, plain text, capped
+    author TEXT NOT NULL DEFAULT '',
+    published TEXT,
+    fetched TEXT NOT NULL,
+    section TEXT,
+    sorted_at TEXT,
+    story TEXT,                     -- shared by items about the same event
+    kit TEXT,
+    customer TEXT,
+    urgent INTEGER NOT NULL DEFAULT 0,
+    day TEXT,                       -- the edition it belongs to, YYYY-MM-DD
+    rank REAL,
+    pick INTEGER NOT NULL DEFAULT 0,
+    lead INTEGER NOT NULL DEFAULT 0,
+    why TEXT,
+    summary TEXT,
+    summary_from TEXT,
+    vote INTEGER NOT NULL DEFAULT 0,
+    voted_at TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (source_id, guid)
+);
+CREATE INDEX IF NOT EXISTS items_day ON items (day, section);
+CREATE INDEX IF NOT EXISTS items_section ON items (section);
+CREATE INDEX IF NOT EXISTS items_published ON items (published);
+CREATE INDEX IF NOT EXISTS items_fetched ON items (fetched);
+CREATE INDEX IF NOT EXISTS items_story ON items (story);
+CREATE INDEX IF NOT EXISTS items_voted ON items (voted_at);
+CREATE TABLE IF NOT EXISTS days (
+    day TEXT PRIMARY KEY,
+    built_at TEXT NOT NULL,
+    mailed_at TEXT,
+    mail_state TEXT NOT NULL DEFAULT '',
+    counts TEXT NOT NULL DEFAULT '{}'
+);
+"""
+
+FTS = """
+CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
+    title, text, content='items', content_rowid='id'
+);
+CREATE TRIGGER IF NOT EXISTS items_fts_add AFTER INSERT ON items BEGIN
+  INSERT INTO items_fts (rowid, title, text) VALUES (new.id, new.title, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS items_fts_del AFTER DELETE ON items BEGIN
+  INSERT INTO items_fts (items_fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text);
+END;
+CREATE TRIGGER IF NOT EXISTS items_fts_upd AFTER UPDATE OF title, text ON items BEGIN
+  INSERT INTO items_fts (items_fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text);
+  INSERT INTO items_fts (rowid, title, text) VALUES (new.id, new.title, new.text);
+END;
+"""
+
+
+def migrate(c: sqlite3.Connection) -> None:
+    """Columns added after the first release go here, one ``add_column`` each."""
+    for name in TEXTS:
+        c.execute(
+            "INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)",
+            (name, json.dumps({"text": "", "version": 1})),
+        )
+
+
+@contextmanager
+def write(db: DB) -> Iterator[sqlite3.Connection]:
+    """``db.tx()`` that takes the write lock first: SQLite would otherwise begin only at the
+    first write, so a read the writes depend on could be overtaken by another writer."""
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        yield c
+
+
+def has_fts(db: DB) -> bool:
+    return db.one("SELECT 1 FROM sqlite_master WHERE name = 'items_fts'") is not None
+
+
+def open_db(path: Path) -> DB:
+    db = DB(path, SCHEMA, migrate)
+    try:
+        new = not has_fts(db)
+        with db.tx() as c:
+            c.executescript(FTS)
+            if new:  # an index made after items exist starts empty; fill it from them
+                c.execute("INSERT INTO items_fts (items_fts) VALUES ('rebuild')")
+    except sqlite3.OperationalError:  # an SQLite without FTS5: search falls back to LIKE
+        pass
+    return db
+
+
+def text(db: DB, name: str) -> dict[str, Any]:
+    """One of the owner's texts: ``{"text": ..., "version": n}``."""
+    found = db.get(name, None)
+    return found if isinstance(found, dict) else {"text": "", "version": 1}
+
+
+def lines(db: DB, name: str) -> list[str]:
+    """The kit or customer list: one entry per non-blank line, as written."""
+    return [ln.strip() for ln in text(db, name)["text"].splitlines() if ln.strip()]
+
+
+def save_text(db: DB, name: str, value: str, version: int) -> bool:
+    """Write the text only when the stored version is the one the form showed; False when
+    another save came first (nothing is written then)."""
+    if name not in TEXTS:
+        raise ValueError(name)
+    with db.tx() as c:
+        cur = c.execute(
+            "UPDATE kv SET value = json_object('text', ?, 'version', ?)"
+            " WHERE key = ? AND json_extract(value, '$.version') = ?",
+            (value, version + 1, name, version),
+        )
+        return cur.rowcount == 1
+
+
+def clamp(score: float) -> float:
+    return max(-SCORE_CAP, min(SCORE_CAP, score))
+
+
+def topic_scores(db: DB) -> dict[str, float]:
+    found = db.get("topic_scores", {})
+    return found if isinstance(found, dict) else {}
+
+
+def add_spend(db: DB, cost: float) -> None:
+    if not (math.isfinite(cost) and cost > 0):  # the provider's figure, never trusted blindly
+        return
+    with write(db) as c:  # two runs adding at once must not lose one's cost
+        row = c.execute("SELECT value FROM kv WHERE key = 'model_spend'").fetchone()
+        total = float(json.loads(row["value"])) + cost if row else cost
+        c.execute(
+            "INSERT INTO kv (key, value) VALUES ('model_spend', ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (json.dumps(total),),
+        )

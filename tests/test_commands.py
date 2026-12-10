@@ -1,0 +1,142 @@
+"""Every run from the command line leaves its record in the ledger."""
+
+from briefing import __main__ as cli
+from briefing import fetch
+from briefing.db import open_db
+
+from . import data
+
+
+def stages(db, table, run_id):
+    return [
+        r["name"]
+        for r in db.all(f"SELECT name FROM {table} WHERE run_id = ? ORDER BY rowid", run_id)
+    ]
+
+
+def test_sort_and_edition_commands_record_their_runs(settings, capsys):
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    sid = data.source(db)
+    fetch.store(db, sid, data.entries(3))
+    assert cli.main(["sort"]) == 0
+    run = db.one("SELECT * FROM fetch_runs ORDER BY id DESC LIMIT 1")
+    assert run["trigger"] == fetch.SORT and run["status"] == "success"
+    assert stages(db, "fetch_run_sources", run["id"]) == [fetch.SORTING, fetch.LEFT]
+
+    assert cli.main(["edition", "--no-mail"]) == 0
+    assert "already built" not in capsys.readouterr().out  # a new build says so
+    run = db.one("SELECT * FROM edition_runs ORDER BY id DESC LIMIT 1")
+    assert run["finished"] and run["status"] in ("success", "partial")
+    assert stages(db, "edition_run_sources", run["id"]) == [
+        fetch.SORTING,
+        fetch.LEFT,
+        "candidates",
+        "ranked",
+        "articles",
+        "mail",
+    ]
+    articles = db.one(
+        "SELECT * FROM edition_run_sources WHERE run_id = ? AND name = 'articles'", run["id"]
+    )
+    assert articles["count"] == 0 and articles["partial"]  # every page fell back to feed text
+
+    assert cli.main(["edition", "--no-mail"]) == 0  # already built: still a run
+    assert "already built" in capsys.readouterr().out
+    assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 2
+    assert cli.main(["edition", "--dry-run"]) == 0
+    assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 2
+
+
+def test_failed_model_set_up_is_still_a_failed_run(settings, monkeypatch):
+    from briefing import edition, models
+
+    s = settings()
+    db = open_db(s.common.db_path)
+
+    def broken(_s):
+        raise ValueError("no model")
+
+    monkeypatch.setattr(models, "writer", broken)
+    try:
+        edition.run(db, s, mail=False)
+    except ValueError:
+        pass
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+
+
+def test_a_failed_fetch_run_exits_non_zero(settings, monkeypatch):
+    settings()
+
+    def failed(db, *_a):
+        run_id = fetch.FETCH.start(db, "manual")
+        fetch.FETCH.finish(db, run_id, status="failed", error="every source failed")
+        return run_id
+
+    monkeypatch.setattr(fetch, "run", failed)
+    assert cli.main(["fetch"]) == 1
+
+
+def test_a_day_must_be_a_real_date(settings):
+    import pytest
+    from briefing import edition
+
+    s = settings()
+    db = open_db(s.common.db_path)
+    for bad in ("2026-13-10", "2026-02-30", "2026-1-5", " 2026-01-05", "20260105"):
+        with pytest.raises(ValueError):
+            edition.run(db, s, day=bad, mail=False, model=data.Model(""))
+        with pytest.raises(SystemExit):
+            cli.main(["edition", "--no-mail", "--day", bad])
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+    assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 0
+
+
+def test_an_edition_whose_mail_failed_exits_non_zero(settings, monkeypatch):
+    from briefing import letter
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    fetch.store(db, data.source(db), data.entries(2))
+    monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTP refused")
+    assert cli.main(["edition"]) == 1
+
+
+def test_a_sort_only_run_is_not_a_fetch(settings):
+    from fieldkit import runs
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    fetch.store(db, data.source(db), data.entries(2))
+    assert cli.main(["sort"]) == 0
+    assert db.one("SELECT trigger FROM fetch_runs")["trigger"] == fetch.SORT
+    assert fetch.FETCH.last_success(db, fetch.DELIVERED) == 0.0  # the gauge
+    assert fetch.last_started(db) == 0.0  # so the catch-up still runs
+    run_id = fetch.run(
+        db, s, "schedule", reader=type("R", (), {"read": lambda *_a: ([], None, None)})()
+    )
+    assert fetch.FETCH.last_success(db, fetch.DELIVERED) > 0
+    assert (
+        fetch.last_started(db)
+        == runs.parse(
+            db.one("SELECT started FROM fetch_runs WHERE id = ?", run_id)["started"]
+        ).timestamp()
+    )
+
+
+def test_a_sort_that_leaves_items_out_is_partial(settings):
+    s = settings()
+    db = open_db(s.common.db_path)
+    ids = data.items(db, data.source(db), data.entries(3))
+    import json as _json
+
+    model = data.Model(_json.dumps({"items": [{"id": ids[0], "section": "ai"}]}))
+    run_id = fetch.sort_only(db, s, model)
+    row = db.one("SELECT status FROM fetch_runs WHERE id = ?", run_id)
+    assert row["status"] == "partial"
+    sorting = db.one(
+        "SELECT count, error FROM fetch_run_sources WHERE run_id = ? AND name = ?",
+        run_id,
+        fetch.SORTING,
+    )
+    assert sorting["count"] == 1 and sorting["error"] == "2 items not sorted"

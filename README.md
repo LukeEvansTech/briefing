@@ -3,3 +3,72 @@
 Briefing: a personal daily news app. It reads feeds, sorts and ranks what they carry with
 language models, sends one mail a day and shows everything on web pages where the owner votes
 items up and down.
+
+## What it does
+
+- **Fetch** (hourly): reads every enabled source by conditional GET: RSS 2.0, Atom, RDF and
+  JSON Feed, and the top posts of the day from subreddits through Reddit's API. New items are
+  stored for good. A source's first read keeps only the last 3 days (or the newest 20 undated
+  items) and one read stores at most 60 new items; the Sources page notes when a cap was hit.
+  Then the sort model, newest first and at most `BRIEFING_SORT_MAX` items a run, gives each new
+  item a section, a story key, the kit entry or customer technology it concerns and whether it
+  is urgent.
+- **Edition** (daily): takes every sorted item of the last 36 hours not yet in an edition,
+  folds reports of one story together, ranks them against the owner's profile and past votes
+  with the write model, picks up to 25 (at most 5 a section; Collecting and Retro gaming only
+  at a score of 80 or more), summarises each from its article (or the feed text when the page
+  cannot be read) and mails the day: the lead story, For your customers, Affects your kit,
+  then the picks by section and a link to the day page.
+- **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
+  (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,
+  Profile (profile, kit and customer texts, and what the votes taught) and Runs.
+- Thumbs up or down on any item adjusts its source's score and its section's score (each
+  within plus or minus 20); the ranking model reads both.
+
+There is no sign-in: the app is meant to sit behind a sign-in gateway. Writes are refused
+cross-site and pages are served only under the configured hostnames.
+
+## Run it
+
+```sh
+uv run --no-project --with-requirements requirements.txt python -m briefing seed seed.example.json
+uv run --no-project --with-requirements requirements.txt python -m briefing serve --port 8080
+```
+
+Commands: `serve`, `fetch [--source ID] [--dry-run]`, `sort`,
+`edition [--day YYYY-MM-DD] [--rebuild] [--no-mail] [--dry-run]`, `mail --day YYYY-MM-DD`,
+`seed FILE [--replace] [--dry-run]`. `seed` matches sources by kind and address, so it is safe
+to run again: a source already listed keeps its on/off switch and score, and the profile, kit
+and customer texts are written only while empty unless `--replace`.
+
+To look at the pages with invented data and no network:
+`uv run --no-project --with-requirements requirements.txt python scripts/demo.py 8798`.
+
+## Settings
+
+| Variable                                                           | Default         | What                                                                                                         |
+| ------------------------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `BRIEFING_DATA`                                                    | `data`          | Folder for the database                                                                                      |
+| `BRIEFING_DB`                                                      |                 | The database file itself, instead of one in `BRIEFING_DATA`                                                  |
+| `BRIEFING_TZ`                                                      | `Europe/London` | Zone for schedules and times shown                                                                           |
+| `BRIEFING_PUBLIC_URL`                                              |                 | The app's address: links in mail, and an allowed host                                                        |
+| `BRIEFING_ALLOWED_HOSTS`                                           |                 | More hostnames pages answer under (comma-separated)                                                          |
+| `BRIEFING_FETCH_SCHEDULE`                                          | `7 * * * *`     | When to fetch (cron)                                                                                         |
+| `BRIEFING_EDITION_SCHEDULE`                                        | `15 6 * * *`    | When to build the edition (cron)                                                                             |
+| `BRIEFING_SCHEDULER`                                               | `on`            | `off` runs no schedule (commands only)                                                                       |
+| `BRIEFING_PICKS`                                                   | `25`            | Picks an edition                                                                                             |
+| `BRIEFING_PER_SECTION`                                             | `5`             | Picks a section                                                                                              |
+| `BRIEFING_SORT_MAX`                                                | `600`           | Items sorted a run; the edition first sorts what is left in its own 36 hours, and says how many it could not |
+| `BRIEFING_LLM_URL`, `BRIEFING_LLM_KEY`                             |                 | An OpenAI-compatible endpoint and its key                                                                    |
+| `BRIEFING_MODEL_SORT`                                              | `self-hosted`   | Model that sorts items                                                                                       |
+| `BRIEFING_MODEL_WRITE`                                             | `claude`        | Model that ranks and summarises                                                                              |
+| `BRIEFING_SMTP_HOST`, `BRIEFING_SMTP_PORT`                         | `25`            | Mail relay                                                                                                   |
+| `BRIEFING_MAIL_FROM`, `BRIEFING_MAIL_TO`                           |                 | Mail sender and recipient (mail needs both and the public URL)                                               |
+| `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_REFRESH_TOKEN` |                 | Reddit API; without them Reddit sources are skipped                                                          |
+| `BRIEFING_FAKE_LLM`                                                | off             | Development only: both models answer from the data alone. Refused unless the version ends in `-dev`          |
+| `APP_VERSION`                                                      | `0.0.0-dev`     | Set by the image build                                                                                       |
+
+Metrics at `/metrics`: `briefing_last_fetch_success_timestamp_seconds`,
+`briefing_last_edition_success_timestamp_seconds`, `briefing_sources_failing`,
+`briefing_items_total`, `briefing_model_spend_usd_total`. `/api/v1/status` and `/api/v1/runs`
+describe the fetches.

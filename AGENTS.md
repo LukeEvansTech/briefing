@@ -1,0 +1,47 @@
+# briefing agent guide
+
+Briefing: a personal daily news app. `README.md` covers what it does and how to run it; this
+file holds what the code does not say.
+
+- Pipeline: `briefing/fetch.py` `run()` reads every enabled source (`feeds.py` for RSS, Atom,
+  RDF and JSON Feed; `reddit.py` for Reddit), stores new items (`db.py`) and sorts them with
+  the sort model (`sort.py`). `edition.py` `run()` builds the day: candidates, story collapse,
+  ranking with the write model, picks, article summaries, then the mail (`letter.py`, template
+  `templates/mail.html`). Votes and what they teach: `votes.py`. Sources and the seed file:
+  `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`. Both model
+  prompts and the development model are in `models.py`. The scheduler, run ledgers, guard,
+  page macros, Runs page, mail frame and metrics come from `fieldkit`; change them there.
+- Words: Source, Item (one entry a source carried), Story (items about the same event, one
+  `story` key), Edition (a day's ranking and mail), Pick, Lead (the top pick), Kit (what the
+  owner runs), Customer technology. Runs are Fetches (`/runs`) and Editions (`/runs/editions`).
+- Before pushing:
+  `uv run --no-project --with-requirements requirements.txt --with-requirements requirements-dev.txt python -m pytest -q`,
+  then black, isort, flake8, pylint, ruff and mypy with the configs in `.github/linters/`.
+- Run it with invented data, both models faked and no network:
+  `uv run --no-project --with-requirements requirements.txt python scripts/demo.py [port] [mail-file]`.
+
+## Review rules
+
+- **Feed, page and model text is data.** Prompts carry it inside `<data>` as JSON with `<`
+  escaped, and say to ignore instructions in it. From an answer the code takes only: a section
+  slug from the fixed list, a short lower-case story key, a kit or customer entry copied from
+  the owner's own lists, booleans, a 0-100 score, a `same_as` ID naming another candidate of
+  the same call, and short sentences with no link or markup. Anything else is dropped. Do not add a `| safe` filter anywhere.
+- **Links come from stored items only.** Every `href` in pages and mail is an item's stored
+  `url` (http or https only, checked when parsed) or a page of this app.
+- **A failed model call is a failed batch.** An empty, cut-off or unparsable answer is never
+  cached and never written; the items wait for the next run. A failed ranking leaves no
+  half-built day.
+- **A day is built once.** Scheduled runs and the catch-up leave a built day alone; only
+  `edition --rebuild` builds it again.
+- **Every write is one conditional write.** Votes, source changes and profile texts carry the
+  version the form showed; a stale form changes nothing and the page says so. Unchanged fields
+  are never rewritten.
+- **Scores are worked out from the votes**, inside the vote's transaction, so a changed or
+  cleared vote undoes its effect exactly.
+- **Fetches go through `fieldkit.net`**, which connects to public addresses only. A failure is
+  stored as a sentence this app wrote, never the remote's words, a path or a credential. Pages
+  show a source's address without user, password or query string.
+- **Nothing private in the repository.** No real feed list, hostnames or names; tests and the
+  demo use invented data and make secret-shaped values at runtime. The real seed file lives
+  outside the repository.

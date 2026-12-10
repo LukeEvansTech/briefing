@@ -1,0 +1,71 @@
+{%- extends "page.html" -%}
+{%- block title %}Sources{% endblock -%}
+{%- block main -%}
+{{ p.page_head("Sources", rows | length, "source", level=1, sep=true) }}
+{%- if not reddit_on %}
+<p class="notice warn">Reddit sources are not read: REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET and REDDIT_REFRESH_TOKEN are not all set.</p>
+{%- endif %}
+<form class="panel filters" method="get" action="/sources">
+  {{ p.select("section", "Section", sections, query.get("section", ""), blank="All sections") }}
+  {{ p.select("enabled", "Reading", [("on", "On"), ("off", "Off")], query.get("enabled", ""), blank="On and off") }}
+  {{ p.check("failing", "Failing only", query.get("failing")) }}
+  {{ p.buttons("/sources" if query else "") }}
+</form>
+{%- if rows %}
+<section class="panel"><table>
+  <thead><tr><th>Source</th><th>Section</th><th>Last 24 hours</th><th>Last 7 days</th><th>Last read</th><th>Score</th><th>Reading</th><th>Change</th></tr></thead>
+  <tbody>
+  {%- for s in rows %}
+  <tr id="source-{{ s.id }}">
+    <td><b>{{ s.title }}</b><br><small class="muted mono">{{ s.shown }}</small>
+      {%- if s.capped %}<p class="muted small">{{ s.capped[20:] }} ({{ p.when(s.capped[:19], relative=true) }})</p>{% endif %}
+      {%- if s.last_error %}<p class="failed">{{ s.last_error }}{% if s.fail_count > 1 %} ({{ s.fail_count }} times in a row){% endif %}</p>{% endif %}</td>
+    <td data-label="Section">{{ s.section_label }}</td>
+    <td data-label="Last 24 hours" class="num">{{ p.count(s.today, sep=true) }}</td>
+    <td data-label="Last 7 days" class="num">{{ p.count(s.week, sep=true) }}</td>
+    <td data-label="Last read">{{ p.when(s.last_ok, relative=true) if s.last_ok else "never" }}</td>
+    <td data-label="Score" class="num">{{ "%+g" | format(s.score) if s.score else "0" }}</td>
+    <td data-label="Reading">
+      <form class="inline" method="post" action="/sources/{{ s.id }}/enabled">
+        <input type="hidden" name="version" value="{{ s.version }}">
+        <input type="hidden" name="back" value="{{ here }}">
+        <input type="hidden" name="enabled" value="{{ 0 if s.enabled else 1 }}">
+        <button class="btn" type="submit" aria-pressed="{{ 'true' if s.enabled else 'false' }}" aria-label="Reading {{ s.title }}">{{ "On" if s.enabled else "Off" }}</button>
+      </form></td>
+    <td data-label="Change" class="wide">
+      {%- call p.fold("Edit") %}
+      <form class="filters" method="post" action="/sources/{{ s.id }}/edit">
+        <input type="hidden" name="version" value="{{ s.version }}">
+        {{ p.select("section", "Section", sections, s.section, aria_label="Section of " ~ s.title) }}
+        {{ p.text("limit", "Top posts a day" if s.kind == "reddit" else "Limit", s.limit_n, type="number", min=1, max=100) }}
+        <button class="btn" type="submit">Save</button>
+      </form>
+      <details class="fold"><summary>Remove…</summary><div class="body">
+        <form class="inline" method="post" action="/sources/{{ s.id }}/delete">
+          <input type="hidden" name="version" value="{{ s.version }}">
+          <button class="btn danger" type="submit">Remove {{ s.title }} and its items</button>
+        </form></div></details>
+      {%- endcall %}
+    </td>
+  </tr>
+  {%- endfor %}
+  </tbody>
+</table></section>
+{%- elif query %}
+{{ p.empty("No source matches", "No source meets these filters.", "Show all", "/sources") }}
+{%- else %}
+{{ p.empty("No sources yet", "Add a feed below, or import a seed file with python -m briefing seed.") }}
+{%- endif %}
+<section class="panel pad" id="add">
+  {{ p.panel_head("Add a source", lead="It is read once before it is saved.") }}
+  {%- if error %}<p class="notice bad">{{ error }}</p>{% endif %}
+  <form class="filters" method="post" action="/sources">
+    {{ p.select("kind", "Kind", [("rss", "Feed"), ("reddit", "Reddit")], form.get("kind", "rss")) }}
+    {{ p.text("title", "Title", form.get("title", ""), maxlength=200) }}
+    {{ p.text("url", "Address (or r/name)", form.get("url", ""), grow=true, required=true, spellcheck=false) }}
+    {{ p.select("section", "Section", sections, form.get("section", "other")) }}
+    {{ p.text("limit", "Limit", form.get("limit", "5"), type="number", min=1, max=100) }}
+    <button class="btn primary" type="submit">Add</button>
+  </form>
+</section>
+{%- endblock -%}

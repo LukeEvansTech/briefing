@@ -1,0 +1,440 @@
+"""Reading feeds and pages: RSS 2.0, Atom, RDF (RSS 1.0) and JSON Feed, with the standard
+library only, and the plain text of an HTML page.
+
+Everything a feed or a page says is someone else's text. Only http(s) links are kept, text is
+reduced to plain words and capped, and nothing here is ever rendered as markup.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import email.utils
+import html
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET  # nosec B405: expat refuses entity expansion bombs
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from typing import Any, Callable
+
+from fieldkit import net
+from fieldkit.runs import FORMAT
+
+TEXT_MAX = 4000
+TITLE_MAX = 500
+FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds reach 8 MB
+PAGE_MAX = 2_000_000
+ARTICLE_MAX = 12_000  # characters of an article given to the model
+SKIP = {
+    "script",
+    "style",
+    "noscript",
+    "nav",
+    "header",
+    "footer",
+    "aside",
+    "form",
+    "svg",
+    "template",
+}
+
+
+class FeedError(Exception):
+    """A read that failed. The text is written here, so it is safe to store and show: it never
+    carries the feed's own words, a URL path or a credential."""
+
+
+@dataclass
+class Entry:
+    guid: str
+    url: str
+    title: str
+    text: str = ""
+    author: str = ""
+    published: str | None = None  # runs.FORMAT, UTC
+
+
+@dataclass
+class Fetched:
+    body: bytes | None  # None: not modified since the last read
+    etag: str | None
+    modified: str | None
+    url: str = ""  # the address the body came from, after any redirect: links resolve against it
+
+
+class _Text(HTMLParser):
+    """Plain text of an HTML fragment or page. With ``paragraphs``, only the text of block
+    elements (p, li, h1-h4, blockquote, pre), and when the page has an <article>, only what is
+    inside it."""
+
+    BLOCKS = {"p", "li", "h1", "h2", "h3", "h4", "blockquote", "pre"}
+
+    def __init__(self, paragraphs: bool = False) -> None:
+        super().__init__(convert_charrefs=True)
+        self.paragraphs = paragraphs
+        self.skip = 0
+        self.block = 0
+        self.article = 0
+        self.parts: list[str] = []
+        self.blocks: list[tuple[bool, str]] = []
+        self.current: list[str] = []
+        self.open_p = False  # a <p> may end with no </p>: the next block or its container ends it
+
+    def flush(self) -> None:
+        """End the block being read, its end tag written or not."""
+        if self.current:
+            self.blocks.append((self.article > 0, " ".join(self.current)))
+        self.current, self.block, self.open_p = [], 0, False
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in SKIP:
+            self.skip += 1
+        elif tag == "article":
+            self.flush()
+            self.article += 1
+        elif tag in self.BLOCKS:
+            if self.open_p:
+                self.flush()
+            self.block += 1
+            self.open_p = self.open_p or tag == "p"
+        elif tag in ("br", "p", "div", "li"):
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in SKIP:
+            self.skip = max(0, self.skip - 1)
+        elif tag == "article":
+            self.flush()
+            self.article = max(0, self.article - 1)
+        elif tag in self.BLOCKS and self.block:
+            self.block -= 1
+            if not self.block:
+                self.flush()
+        elif self.open_p and tag in ("div", "section", "main", "body", "html", "td", "nav"):
+            self.flush()
+
+    def handle_data(self, data: str) -> None:
+        if self.skip:
+            return
+        self.parts.append(data)
+        if self.block:
+            self.current.append(data)
+
+    def text(self) -> str:
+        if not self.paragraphs:
+            return squash(" ".join(self.parts))
+        self.flush()  # a block the page never closed
+        inside = [t for a, t in self.blocks if a]
+        chosen = inside if inside else [t for _, t in self.blocks]
+        return "\n\n".join(s for s in (squash(t) for t in chosen) if s)
+
+
+def squash(text: str) -> str:
+    """Whitespace collapsed and control characters dropped."""
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def plain(html: str, cap: int = TEXT_MAX) -> str:
+    """The words of an HTML fragment, as one line of plain text, capped."""
+    p = _Text()
+    try:
+        p.feed(html or "")
+        p.close()
+    except Exception:  # pylint: disable=broad-exception-caught
+        return squash(re.sub(r"<[^>]*>", " ", html or ""))[:cap]
+    return p.text()[:cap]
+
+
+# HTML tags a title may carry; ``<T>`` or ``<int>`` in a title is code, not markup
+TITLE_TAG = re.compile(
+    r"</?(a|abbr|b|br|cite|code|del|em|i|img|ins|kbd|mark|q|s|small|span|strong|sub|sup|u)\b[^>]*>",
+    re.I,
+)
+
+
+def rss_title(text: str) -> str:
+    """An RSS title: RSS never says whether it holds HTML, so markup is stripped only when it
+    has a real tag; otherwise it is text with its entities decoded."""
+    return text if TITLE_TAG.search(text) else squash(html.unescape(text))
+
+
+def article_text(body: bytes, cap: int = ARTICLE_MAX) -> str:
+    """The paragraphs of a fetched page, capped."""
+    p = _Text(paragraphs=True)
+    p.feed(body.decode("utf-8", "replace"))
+    p.close()
+    return p.text()[:cap]
+
+
+def web_link(url: Any, base: str = "") -> str:
+    """An absolute http(s) link, or '' for anything else (``javascript:``, ``data:``)."""
+    if not isinstance(url, str) or not url.strip():
+        return ""
+    try:  # a malformed address (an unclosed "[") raises here
+        full = urllib.parse.urljoin(base, url.strip()) if base else url.strip()
+        parts = urllib.parse.urlsplit(full)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    return full
+
+
+def stamp(text: Any) -> str | None:
+    """A feed's date (RFC 822 or ISO 8601) as UTC in ``runs.FORMAT``, or None."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = text.strip()
+    when: dt.datetime | None = None
+    try:
+        when = email.utils.parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        try:
+            when = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=dt.timezone.utc)
+    return when.astimezone(dt.timezone.utc).strftime(FORMAT)
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def _child(el: ET.Element, *names: str) -> ET.Element | None:
+    for n in names:
+        for c in el:
+            if _local(c.tag) == n:
+                return c
+    return None
+
+
+def _text(el: ET.Element, *names: str) -> str:
+    c = _child(el, *names)
+    return "".join(c.itertext()).strip() if c is not None else ""
+
+
+def _entry(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    guid: str,
+    url: str,
+    title: str,
+    text: str,
+    author: str,
+    when: Any,
+    title_html: bool = True,
+    text_html: bool = True,
+) -> Entry | None:
+    """An entry; a field marked as HTML has its markup stripped, a plain-text one is kept as
+    written (``List<T>`` stays)."""
+    if not url:
+        return None
+    title = (plain(title, TITLE_MAX) if title_html else squash(title)[:TITLE_MAX]) or url
+    return Entry(
+        guid=(guid or url)[:500],
+        url=url,
+        title=title,
+        text=plain(text) if text_html else squash(text)[:TEXT_MAX],
+        author=plain(author, 200),
+        published=stamp(when),
+    )
+
+
+XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
+
+
+def _based(el: ET.Element, base: str) -> str:
+    """``base`` moved by the element's own ``xml:base``, which its children inherit."""
+    own = el.get(XML_BASE)
+    try:
+        return urllib.parse.urljoin(base, own.strip()) if own and own.strip() else base
+    except ValueError:  # a malformed xml:base is ignored, not fatal to the feed
+        return base
+
+
+BLOCKS = {"p", "div", "br", "li", "ul", "ol", "blockquote", "pre", "tr", "td", "th", "table"}
+BLOCKS |= {f"h{n}" for n in range(1, 7)}
+
+
+def _words(el: ET.Element) -> str:
+    """An element's text with a space after each block, so ``<p>A</p><p>B</p>`` is not "AB"."""
+    parts = [el.text or ""]
+    for c in el:
+        parts.append(_words(c))
+        if _local(c.tag) in BLOCKS:
+            parts.append(" ")
+        parts.append(c.tail or "")
+    return "".join(parts)
+
+
+def _atom(entry: ET.Element, *names: str) -> tuple[str, bool]:
+    """(text, whether it is HTML) of the first of ``names``: Atom's ``type`` says; xhtml is
+    already elements, so its text is plain."""
+    c = _child(entry, *names)
+    if c is None:
+        return "", False
+    return squash(_words(c)), c.get("type", "text").lower() == "html"
+
+
+def _atom_link(entry: ET.Element, base: str) -> str:
+    for c in entry:
+        if _local(c.tag) == "link" and c.get("rel", "alternate") == "alternate":
+            return web_link(c.get("href"), _based(c, base))
+    return ""
+
+
+def parse_xml(body: bytes, base: str) -> list[Entry]:
+    if b"<!ENTITY" in body:  # no feed needs its own entities; refuse them outright
+        raise FeedError("not a feed: it declares entities")
+    try:
+        root = ET.fromstring(body)  # nosec B314: see the import
+    except ET.ParseError:
+        raise FeedError("not a feed: the XML does not parse") from None
+    kind = _local(root.tag)
+    out: list[Entry | None] = []
+    if kind == "feed":  # Atom
+        feed_base = _based(root, base)
+        for e in (c for c in root if _local(c.tag) == "entry"):
+            author = _child(e, "author")
+            title, title_html = _atom(e, "title")
+            text, text_html = _atom(e, "summary", "content")
+            out.append(
+                _entry(
+                    _text(e, "id"),
+                    _atom_link(e, _based(e, feed_base)),
+                    title,
+                    text,
+                    _text(author, "name") if author is not None else "",
+                    _text(e, "published", "updated"),
+                    title_html,
+                    text_html,
+                )
+            )
+    elif kind in ("rss", "rdf"):
+        channel = _child(root, "channel")
+        holders = [root] + ([channel] if channel is not None else [])
+        for e in (c for h in holders for c in h if _local(c.tag) == "item"):
+            link = web_link(_text(e, "link"), base)
+            about = next((v for k, v in e.attrib.items() if _local(k) == "about"), "")
+            guid = _text(e, "guid") or about
+            guid_el = _child(e, "guid")
+            permalink = guid_el is None or guid_el.get("isPermaLink", "true").lower() != "false"
+            title = _text(e, "title")
+            out.append(
+                _entry(
+                    guid,
+                    link or (web_link(guid) if permalink else ""),  # absolute only: no base
+                    rss_title(title),
+                    _text(e, "description", "encoded"),
+                    _text(e, "creator", "author"),
+                    _text(e, "pubdate", "date", "published"),
+                    title_html=bool(TITLE_TAG.search(title)),
+                )
+            )
+    else:
+        raise FeedError("not a feed: no rss, rdf or feed element")
+    return [e for e in out if e]
+
+
+def parse_json(body: bytes, base: str) -> list[Entry]:
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise FeedError("not a feed: the JSON does not parse") from None
+    if not isinstance(data, dict) or "jsonfeed.org" not in str(data.get("version", "")):
+        raise FeedError("not a feed: not a JSON Feed")
+    items = data.get("items")
+    if not isinstance(items, list):
+        raise FeedError("not a feed: a JSON Feed with no items list")
+    out: list[Entry | None] = []
+    for i in items:
+        if not isinstance(i, dict):
+            continue
+        authors = i.get("authors") or ([i["author"]] if isinstance(i.get("author"), dict) else [])
+        name = authors[0].get("name", "") if authors and isinstance(authors[0], dict) else ""
+        text = i.get("content_text") or i.get("summary") or ""
+        is_html = not text  # only content_html is HTML in a JSON Feed
+        text = text or i.get("content_html") or ""
+        out.append(
+            _entry(
+                str(i.get("id") or ""),
+                web_link(i.get("url") or i.get("external_url"), base),
+                str(i.get("title") or ""),
+                str(text),
+                str(name),
+                i.get("date_published") or i.get("date_modified"),
+                title_html=False,
+                text_html=is_html,
+            )
+        )
+    return [e for e in out if e]
+
+
+def parse(body: bytes, base: str = "") -> list[Entry]:
+    """The entries of a feed, whatever its format. Raises FeedError when it is not one."""
+    head = body.lstrip()[:1]
+    return parse_json(body, base) if head == b"{" else parse_xml(body, base)
+
+
+Opener = Callable[[urllib.request.Request, float], Any]
+
+
+def _open(req: urllib.request.Request, timeout: float) -> Any:
+    # shortcut: fieldkit's open_public takes no extra headers, so a conditional GET uses its
+    # public-address opener directly; move to a public helper when fieldkit gains headers.
+    return net._OPENER.open(req, timeout=timeout)  # pylint: disable=protected-access
+
+
+def fetch(
+    url: str, etag: str | None = None, modified: str | None = None, opener: Opener = _open
+) -> Fetched:
+    """A feed by conditional GET, through fieldkit's opener that connects to public addresses
+    only. ``body`` None means the feed is unchanged since ``etag``/``modified``."""
+    if not web_link(url):
+        raise FeedError("not an http(s) address")
+    headers = {
+        "User-Agent": net.agent(),
+        "Accept": "application/rss+xml, application/atom+xml, application/feed+json, "
+        "application/xml;q=0.9, */*;q=0.5",
+    }
+    if etag:
+        headers["If-None-Match"] = etag
+    if modified:
+        headers["If-Modified-Since"] = modified
+    req = urllib.request.Request(net.ascii_url(url), headers=headers)
+    try:
+        with opener(req, 30) as resp:
+            body = resp.read(FEED_MAX + 1)
+            got_etag, got_mod = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
+            final = web_link(resp.geturl()) if hasattr(resp, "geturl") else ""
+    except urllib.error.HTTPError as e:
+        if e.code == 304:
+            return Fetched(None, etag, modified)
+        raise FeedError(f"HTTP {e.code}") from None
+    except ValueError:  # fieldkit refuses an address that is not public
+        raise FeedError("refused: not a public address") from None
+    except (OSError, urllib.error.URLError) as e:
+        raise FeedError(f"could not connect ({type(e).__name__})") from None
+    if len(body) > FEED_MAX:
+        raise FeedError("feed over the size limit")
+    return Fetched(body, got_etag or etag, got_mod or modified, final or url)
+
+
+def read_page(url: str) -> str:
+    """The paragraphs of an article, through fieldkit's public-address fetch; raises
+    FeedError for a refused, blocked or empty page."""
+    if not web_link(url):
+        raise FeedError("not an http(s) address")
+    try:
+        body = net.get_public(url, limit=PAGE_MAX, timeout=30)
+    except urllib.error.HTTPError as e:
+        raise FeedError(f"HTTP {e.code}") from None
+    except ValueError:
+        raise FeedError("refused: not a public address") from None
+    except (OSError, urllib.error.URLError) as e:
+        raise FeedError(f"could not connect ({type(e).__name__})") from None
+    return article_text(body)

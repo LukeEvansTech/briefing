@@ -1,0 +1,102 @@
+"""Reddit through a stand-in transport: no network, no real credentials."""
+
+import secrets
+
+import pytest
+from briefing import fetch, reddit
+from briefing.feeds import FeedError
+
+from . import data
+
+
+def listing(*posts):
+    return {"kind": "Listing", "data": {"children": [{"kind": "t3", "data": p} for p in posts]}}
+
+
+class Transport:
+    def __init__(self, token=None, top=None):
+        self.calls = []
+        self.token = token if token is not None else {"access_token": "t", "expires_in": 3600}
+        self.top = top
+
+    def __call__(self, method, url, **kw):
+        self.calls.append((method, url, kw))
+        return self.token if url == reddit.TOKEN_URL else self.top
+
+
+def test_top_posts_use_permalink_and_selftext():
+    t = Transport(
+        top=listing(
+            {
+                "name": "t3_a",
+                "permalink": "/r/example/comments/a/x/",
+                "title": "Self post",
+                "selftext": "Body text",
+                "author": "someone",
+                "created_utc": 1765263600,
+            },
+            {
+                "name": "t3_b",
+                "permalink": "/r/example/comments/b/y/",
+                "title": "Link post",
+                "selftext": "",
+                "url": "https://elsewhere.example/story",
+            },
+        )
+    )
+    r = reddit.Reddit("id", secrets.token_hex(8), secrets.token_hex(8), transport=t)
+    got = r.top("example", 5)
+    assert [e.url for e in got] == [
+        "https://www.reddit.com/r/example/comments/a/x/",
+        "https://www.reddit.com/r/example/comments/b/y/",
+    ]
+    assert got[0].text == "Body text" and got[1].text == "https://elsewhere.example/story"
+    _method, url, kw = t.calls[1]
+    assert url == "https://oauth.reddit.com/r/example/top"
+    assert kw["params"]["t"] == "day" and kw["params"]["limit"] == 5 and kw["bearer"] == "t"
+    r.top("example", 5)
+    assert sum(1 for c in t.calls if c[1] == reddit.TOKEN_URL) == 1  # token reused
+
+
+def test_refused_token_names_only_the_code():
+    secret = secrets.token_hex(8)
+    t = Transport(token={"error": "invalid_grant", "message": secret})
+    with pytest.raises(FeedError) as e:
+        reddit.Reddit("id", secret, secret, transport=t).top("example", 5)
+    assert "invalid_grant" in str(e.value) and secret not in str(e.value)
+
+
+def test_error_body_is_not_an_empty_subreddit():
+    with pytest.raises(FeedError):
+        reddit.listing({"error": 403})
+
+
+@pytest.mark.parametrize("name", ["r/ok_name", "r/ab"])
+def test_subreddit_names(name):
+    assert reddit.subreddit(name) == name[2:]
+
+
+@pytest.mark.parametrize("name", ["example", "r/../x", "https://reddit.com/r/x", "r/a"])
+def test_bad_subreddit_names(name):
+    with pytest.raises(FeedError):
+        reddit.subreddit(name)
+
+
+def test_reddit_sources_skipped_without_credentials(settings, db):
+    s = settings()
+    data.source(db, "A sub", "r/example", kind="reddit")
+    assert fetch.sources(db, s) == []
+
+
+def test_reddit_through_the_fetch(settings, db):
+    s = settings(
+        REDDIT_CLIENT_ID="id",
+        REDDIT_CLIENT_SECRET=secrets.token_hex(8),
+        REDDIT_REFRESH_TOKEN=secrets.token_hex(8),
+    )
+    data.source(db, "A sub", "r/example", kind="reddit")
+    t = Transport(
+        top=listing({"name": "t3_a", "permalink": "/r/example/comments/a/x/", "title": "Hi"})
+    )
+    fetch.run(db, s, reader=fetch.Reader(s, transport=t))
+    assert db.one("SELECT title FROM items")["title"] == "Hi"

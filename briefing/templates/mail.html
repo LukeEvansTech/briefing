@@ -1,0 +1,32 @@
+{#- The day's mail, on fieldkit's shared mail frame. Every href is an item's stored url or a
+  page of this app (day_link); model text (why, summary) is escaped text, never a link. -#}
+{%- import "fieldkit_mail.html" as m -%}
+{%- macro story(i, big=false, tag="", about="") -%}
+<tr>
+  <td class="fk-rule" style="padding:16px 20px;border-bottom:1px solid {{ d.light.rule }}">
+    <a href="{{ i.url }}" class="fk-ink" style="display:block;font-size:{{ '20px' if big else '16px' }};line-height:1.25;font-weight:{{ 700 if big else 600 }};text-decoration:none;color:{{ d.light.ink }}">{{ i.title }}</a>
+    <div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">{{ i.source_title }}{% if about %} · {{ about }}{% endif %}</div>
+    {% if i.also %}<div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">Also reported by
+      {%- for o in i.also %} <a href="{{ o.url }}" class="fk-muted" style="color:{{ d.light.muted }}">{{ o.source_title }}</a>{{ "," if not loop.last }}{% endfor %}</div>{% endif %}
+    {% if tag %}<div class="fk-bad" style="font-size:13px;font-weight:600;color:{{ d.light.bad }}">{{ tag }}</div>{% endif %}
+    {% if i.line %}<div class="fk-ink" style="font-size:15px;margin-top:6px;color:{{ d.light.ink }}">{{ i.line }}</div>{% endif %}
+    {% if i.summary and i.why %}<div class="fk-muted" style="font-size:13px;margin-top:6px;color:{{ d.light.muted }}">{{ i.why }}</div>{% endif %}
+  </td>
+</tr>
+{%- endmacro -%}
+{% call m.frame(d, subject, lead.title if lead else "Today's briefing", "", date) %}
+  {% if lead %}{{ m.section(d, "Lead story") }}{{ story(lead, big=true) }}{% endif %}
+  {% if customers %}
+  {{ m.section(d, "For your customers") }}
+  {% for i in customers %}{{ story(i, about=i.customer) }}{% endfor %}
+  {% endif %}
+  {% if kit %}
+  {{ m.section(d, "Affects your kit") }}
+  {% for i in kit %}{{ story(i, tag="Would have alerted" if i.urgent else "", about=i.kit) }}{% endfor %}
+  {% endif %}
+  {% for slug, label, members in sections %}
+  {{ m.section(d, label) }}
+  {% for i in members %}{{ story(i) }}{% endfor %}
+  {% endfor %}
+  {{ m.end(d, [rest ~ " more " ~ ("item" if rest == 1 else "items") ~ " on the day page."], day_link, "Open the day") }}
+{% endcall %}

@@ -1,0 +1,342 @@
+"""Pages, forms and the host guard."""
+
+import json
+
+from briefing import edition, sources, view
+
+from . import data
+from .conftest import HOST
+
+ORIGIN = {"Origin": f"https://{HOST}"}
+
+
+def built(db, settings):
+    sid = data.source(db, "Example News")
+    ids = data.items(db, sid, data.entries(3))
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai'")
+
+    def answer(p):
+        if p.startswith("TASK: rank"):
+            return json.dumps(
+                {"ranked": [{"id": i, "score": 90 - i, "why": f"Why {i}."} for i in ids]}
+            )
+        return json.dumps({"summary": "A summary."})
+
+    edition.run(db, settings, mail=False, model=data.Model(answer), read=lambda _u: "")
+    return sid, ids
+
+
+def test_pages_answer(made):
+    c, db, s = made
+    built(db, s)
+    day = db.one("SELECT day FROM days")["day"]
+    for path in (
+        "/",
+        "/days",
+        f"/days/{day}",
+        f"/days/{day}?picks=1&section=ai",
+        "/sources",
+        "/profile",
+        "/runs",
+        "/runs/editions",
+        "/search?q=story",
+        "/health",
+        "/metrics",
+        "/api/v1/status",
+        "/api/v1/runs",
+    ):
+        r = c.get(path)
+        assert r.status_code == 200, path
+    assert "Story number 0" in c.get("/").text
+    assert c.get("/days/2001-01-01", headers={"Accept": "text/html"}).status_code == 404
+    assert "briefing_items_total 3" in c.get("/metrics").text
+
+
+def test_host_guard(made):
+    c, _db, _s = made
+    assert c.get("/", headers={"Host": "elsewhere.example"}).status_code == 400
+    assert c.get("/health", headers={"Host": "elsewhere.example"}).status_code == 200
+
+
+def test_closed_by_default(settings):
+    from briefing.db import open_db
+    from briefing.web import create_app
+    from fastapi.testclient import TestClient
+
+    s = settings()
+    c = TestClient(create_app(s, open_db(s.common.db_path)), base_url=f"https://{HOST}")
+    assert c.get("/").status_code == 400
+
+
+def test_cross_site_write_refused(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    r = c.post(
+        f"/items/{ids[0]}/vote",
+        data={"vote": 1, "version": 1},
+        headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+    )
+    assert r.status_code == 403
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 0
+
+
+def test_vote_form_and_stale_form(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    v = db.one("SELECT version FROM items WHERE id = ?", ids[0])["version"]
+    r = c.post(
+        f"/items/{ids[0]}/vote",
+        data={"vote": 1, "version": v, "back": "/"},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == f"/?note=saved#item-{ids[0]}"
+    assert 'aria-pressed="true"' in c.get("/").text
+    r = c.post(
+        f"/items/{ids[0]}/vote",
+        data={"vote": -1, "version": v, "back": "https://evil.example/"},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert r.headers["location"].startswith("/?note=stale")
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 1
+
+
+def test_profile_save_and_stale(made):
+    c, db, _s = made
+    r = c.post(
+        "/profile/kit",
+        data={"value": "Widgetd 4\r\nExample Router", "version": 1},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=saved" in r.headers["location"]
+    r = c.post(
+        "/profile/kit",
+        data={"value": "Other", "version": 1},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=stale" in r.headers["location"]
+    assert db.get("kit", {})["text"] == "Widgetd 4\nExample Router"
+
+
+def test_source_add_edit_delete(made, monkeypatch):
+    c, db, _s = made
+    from briefing import fetch
+
+    monkeypatch.setattr(fetch.Reader, "read", lambda self, src: (data.entries(1), None, None))
+    r = c.post(
+        "/sources",
+        data={
+            "kind": "rss",
+            "title": "Feed",
+            "url": "https://feed.example/rss?key=k",
+            "section": "ai",
+            "limit": "5",
+        },
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    page = c.get("/sources").text
+    assert "https://feed.example/rss" in page and "key=k" not in page
+    row = db.one("SELECT * FROM sources")
+    r = c.post(
+        f"/sources/{row['id']}/edit",
+        data={"section": "home", "limit": 7, "version": row["version"]},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=saved" in r.headers["location"]
+    r = c.post(
+        f"/sources/{row['id']}/enabled",
+        data={"enabled": 0, "version": row["version"]},
+        headers=ORIGIN,
+        follow_redirects=False,
+    )
+    assert "note=stale" in r.headers["location"]
+    assert db.one("SELECT enabled FROM sources")["enabled"] == 1
+    v = db.one("SELECT version FROM sources")["version"]
+    c.post(f"/sources/{row['id']}/delete", data={"version": v}, headers=ORIGIN)
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_unreadable_source_not_added(made, monkeypatch):
+    c, db, _s = made
+    from briefing import fetch
+    from briefing.feeds import FeedError
+
+    def fails(self, src):
+        raise FeedError("HTTP 404")
+
+    monkeypatch.setattr(fetch.Reader, "read", fails)
+    r = c.post(
+        "/sources",
+        data={"kind": "rss", "url": "https://feed.example/rss", "section": "ai"},
+        headers=ORIGIN,
+    )
+    assert "It could not be read: HTTP 404." in r.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_change_writes_only_changed_fields(db):
+    sid = data.source(db)
+    row = db.one("SELECT * FROM sources WHERE id = ?", sid)
+    assert sources.change(db, sid, row["version"], {"section": row["section"]}) == "unchanged"
+    assert db.one("SELECT version FROM sources")["version"] == row["version"]
+
+
+def test_seed_twice(db, tmp_path):
+    seed = tmp_path / "seed.json"
+    seed.write_text(
+        json.dumps(
+            {
+                "profile": "An invented reader.",
+                "kit": ["Widgetd 4"],
+                "customer": ["Cloud Suite"],
+                "sources": [
+                    {
+                        "kind": "rss",
+                        "title": "One",
+                        "url": "https://one.example/feed",
+                        "section": "ai",
+                    },
+                    {
+                        "kind": "reddit",
+                        "title": "Sub",
+                        "url": "r/example",
+                        "section": "home",
+                        "limit": 3,
+                    },
+                    {"kind": "rss", "title": "Bad", "url": "ftp://bad.example", "section": "ai"},
+                ],
+            }
+        )
+    )
+    said = sources.seed(db, seed)
+    assert "One: added" in said and any(s.startswith("skipped") for s in said)
+    db.run("UPDATE sources SET enabled = 0, score = 4 WHERE title = 'One'")
+    db.run("UPDATE kv SET value = json_object('text', 'Mine', 'version', 9) WHERE key = 'profile'")
+    said = sources.seed(db, seed)
+    assert "profile: kept (already written)" in said and "One: unchanged" in said
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 2
+    one = db.one("SELECT * FROM sources WHERE title = 'One'")
+    assert one["enabled"] == 0 and one["score"] == 4
+    assert db.get("profile", {})["text"] == "Mine"
+    sources.seed(db, seed, replace=True)
+    assert db.get("profile", {})["text"] == "An invented reader."
+
+
+def test_a_deleted_source_id_is_never_reused(made):
+    c, db, _s = made
+    old = data.source(db, "Old", "https://old.example/feed")
+    v = db.one("SELECT version FROM sources WHERE id = ?", old)["version"]
+    sources.delete(db, old, v)
+    new = data.source(db, "New", "https://new.example/feed")
+    assert new != old
+    r = c.post(
+        f"/sources/{old}/delete", data={"version": v}, headers=ORIGIN, follow_redirects=False
+    )
+    assert "note=stale" in r.headers["location"]
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 1
+
+
+def test_a_deleted_item_id_is_never_reused(db):
+    sid = data.source(db)
+    first = data.items(db, sid, data.entries(1))[-1]
+    db.run("DELETE FROM items WHERE id = ?", first)
+    assert data.items(db, sid, data.entries(1, prefix="Again"))[-1] != first
+
+
+def test_sources_count_the_last_day_and_week(made):
+    c, db, _s = made
+    sid = data.source(db, "Flooding")
+    ids = data.items(db, sid, data.entries(3))
+    db.run("UPDATE items SET fetched = datetime('now', '-3 days') WHERE id = ?", ids[0])
+    row = next(r for r in view.sources(db, {}) if r["id"] == sid)
+    assert (row["today"], row["week"]) == (2, 3)
+    assert "Last 24 hours" in c.get("/sources").text
+
+
+def test_a_bad_port_is_refused_and_never_breaks_the_page():
+    assert sources.shown("https://news.example:invalid/feed") == ""
+    try:
+        sources.clean("rss", "", "https://news.example:invalid/feed", "other", 10)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a bad port was accepted")
+
+
+def test_an_add_that_loses_a_race_says_already_listed(db):
+    fields = sources.clean("rss", "One", "https://race.example/feed", "other", 5)
+
+    def check(_f):  # another add lands while this one reads the feed
+        sources.add(db, dict(fields))
+
+    try:
+        sources.add(db, fields, check)
+    except ValueError as e:
+        assert "already listed" in str(e)
+    else:
+        raise AssertionError("a second copy was accepted")
+
+
+def test_spend_adds_up(db):
+    from briefing.db import add_spend
+
+    add_spend(db, 1.25)
+    add_spend(db, 0.5)
+    assert db.get("model_spend", 0.0) == 1.75
+
+
+def test_a_feed_that_needs_a_sign_in_is_refused_and_never_echoed(made):
+    c, db, _ = made
+    form = {"kind": "rss", "url": "https://user:hunter2@news.example/rss", "section": "other"}
+    got = c.post("/sources", data={**form, "limit": "5"}, headers=ORIGIN)
+    assert "Feeds that need a sign-in are not supported." in got.text
+    assert "hunter2" not in got.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+    assert sources.shown("https://user:hunter2@news.example/rss") == "https://news.example/rss"
+
+
+def test_an_item_link_lands_on_its_page_of_the_day(made):
+    c, db, _ = made
+    sid = data.source(db)
+    for n in range(3):  # three reads: one read keeps at most 60
+        data.items(db, sid, data.entries(40, prefix=f"R{n}"))
+    db.run("UPDATE items SET day = '2026-12-10', section = 'ai'")
+    db.run(
+        "INSERT INTO days (day, built_at, counts, mail_state) VALUES ('2026-12-10', '2026-12-10 06:30:00', '{}', '')"
+    )
+    last = db.one("SELECT MAX(id) AS n FROM items")["n"]
+    r = c.get(f"/days/2026-12-10?item={last}", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == f"/days/2026-12-10?page=3#item-{last}"
+    assert f'href="/days/2026-12-10?item={last}"' in c.get("/search?q=number").text
+
+
+def test_a_search_index_made_after_items_holds_them(settings):
+    from briefing.db import open_db
+
+    s = settings()
+    db = open_db(s.common.db_path)
+    with db.tx() as c:  # a database from before the index existed
+        c.executescript(
+            "DROP TRIGGER items_fts_add; DROP TRIGGER items_fts_del; DROP TRIGGER items_fts_upd;"
+            " DROP TABLE items_fts;"
+        )
+    sid = data.source(db)
+    data.items(db, sid, data.entries(3))
+    db = open_db(s.common.db_path)
+    assert view.search(db, "number", 1)["pg"].total == 3
+    assert sources.delete(db, sid, 1) == "deleted"
+
+
+def test_a_malformed_address_shows_the_form_with_its_error(made):
+    c, db, _ = made
+    form = {"kind": "rss", "url": "https://[news.example/feed", "section": "other", "limit": "5"}
+    got = c.post("/sources", data=form, headers=ORIGIN)
+    assert got.status_code == 200 and "starts with https://" in got.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
