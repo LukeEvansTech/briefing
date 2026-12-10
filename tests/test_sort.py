@@ -169,3 +169,14 @@ def test_newest_means_newest_published_not_the_highest_id(db):
     done = {int(r["title"].rsplit(" ", 1)[1]) for r in db.all(
         "SELECT title FROM items WHERE sorted_at IS NOT NULL")}
     assert done == set(range(18, 30))
+
+
+def test_a_partial_answer_is_used_but_never_cached(db):
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(3))
+    partial = json.dumps({"items": [{"id": ids[0], "section": "ai"}]})
+    model = data.Model(partial)
+    assert sort.run(db, model) == (1, 1)
+    assert len(model.prompts) == 2  # asked once more
+    assert db.one("SELECT COUNT(*) AS n FROM llm_cache")["n"] == 0
+    assert sort.waiting(db) == 2  # the rest are asked again next time

@@ -158,10 +158,16 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
         before = (batch[-1]["newest"], batch[-1]["id"])  # a batch that fails waits for the next run, not the rest
         ids = {r["id"] for r in batch}
 
-        def usable(answer: dict, ids: set[int] = ids) -> bool:
+        def whole(answer: dict, ids: set[int] = ids) -> bool:
+            return len(validate(answer, ids, kit, customer)) == len(ids)
+
+        def some(answer: dict, ids: set[int] = ids) -> bool:
             return bool(validate(answer, ids, kit, customer))
 
-        answer = models.ask(db, model, prompt(batch, kit, customer), ANSWER, EXTRA, usable)
+        asked_text = prompt(batch, kit, customer)
+        answer = models.ask(db, model, asked_text, ANSWER, EXTRA, whole)
+        if answer is None:  # asked once more, and a partial answer is used but never kept
+            answer = models.ask(db, model, asked_text, ANSWER, EXTRA, some, store=False)
         verdicts = validate(answer, ids, kit, customer)
         if not verdicts:
             failed += 1
