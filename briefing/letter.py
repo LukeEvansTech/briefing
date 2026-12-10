@@ -60,9 +60,11 @@ def content(db: DB, day: str) -> dict:
     lead = next((p for p in picks if p["lead"]), None)
     seen: set[str] = set()  # one item per story on the whole page, in the first group it fits
 
-    def once(rows: list[dict]) -> list[dict]:
-        out = []
+    def once(rows: list[dict], cap: int | None = None) -> list[dict]:
+        out: list[dict] = []
         for r in rows:
+            if cap is not None and len(out) >= cap:
+                break  # what does not fit here stays free for a later group
             key = r["story"] or f"#{r['id']}"
             if key not in seen:
                 seen.add(key)
@@ -79,8 +81,9 @@ def content(db: DB, day: str) -> dict:
                 " ORDER BY i.pick DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
                 day,
             )
-        ]
-    )[:CUSTOMERS_MAX]
+        ],
+        CUSTOMERS_MAX,
+    )
     kit = once(
         [
             _item(r)

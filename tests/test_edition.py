@@ -327,3 +327,25 @@ def test_catch_up_only_after_todays_slot(settings, db):
     assert edition.catch_up_due(db, s, late)
     db.run("INSERT INTO days (day, built_at) VALUES ('2026-12-10', '2026-12-10 06:15:00')")
     assert not edition.catch_up_due(db, s, late)
+
+
+def test_customer_overflow_still_shows_elsewhere(settings, db):
+    s = settings()
+    sorted_items(db, 1)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    sid = db.one("SELECT id FROM sources")["id"]
+    extra = data.items(db, sid, data.entries(letter.CUSTOMERS_MAX + 2, prefix="Cust"))
+    extra = extra[-(letter.CUSTOMERS_MAX + 2) :]
+    for n, i in enumerate(extra):
+        db.run(
+            "UPDATE items SET day = ?, story = ?, customer = 'Cloud Suite', kit = 'Widgetd 4',"
+            " published = ? WHERE id = ?",
+            day,
+            f"cust {n}",
+            f"2026-12-0{n % 9 + 1} 0{n % 9}:00:00",
+            i,
+        )
+    page = letter.content(db, day)
+    assert len(page["customers"]) == letter.CUSTOMERS_MAX
+    assert len(page["kit"]) == 2  # the two the customer group had no room for
