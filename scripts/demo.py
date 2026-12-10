@@ -22,11 +22,11 @@ os.environ["BRIEFING_PUBLIC_URL"] = "http://localhost"
 
 # pylint: disable=wrong-import-position
 import uvicorn  # noqa: E402
-from fieldkit import net  # noqa: E402
 from briefing import config, edition, feeds, fetch, letter, votes  # noqa: E402
 from briefing.db import open_db, save_text  # noqa: E402
 from briefing.feeds import Entry  # noqa: E402
 from briefing.web import create_app  # noqa: E402
+from fieldkit import net  # noqa: E402
 from tests import data  # noqa: E402
 
 STORIES = [

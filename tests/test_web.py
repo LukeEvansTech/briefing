@@ -302,12 +302,14 @@ def test_a_feed_that_needs_a_sign_in_is_refused_and_never_echoed(made):
 
 
 def test_an_item_link_lands_on_its_page_of_the_day(made):
-    c, db, s = made
+    c, db, _ = made
     sid = data.source(db)
     for n in range(3):  # three reads: one read keeps at most 60
         data.items(db, sid, data.entries(40, prefix=f"R{n}"))
     db.run("UPDATE items SET day = '2026-12-10', section = 'ai'")
-    db.run("INSERT INTO days (day, built_at, counts, mail_state) VALUES ('2026-12-10', '2026-12-10 06:30:00', '{}', '')")
+    db.run(
+        "INSERT INTO days (day, built_at, counts, mail_state) VALUES ('2026-12-10', '2026-12-10 06:30:00', '{}', '')"
+    )
     last = db.one("SELECT MAX(id) AS n FROM items")["n"]
     r = c.get(f"/days/2026-12-10?item={last}", follow_redirects=False)
     assert r.status_code == 303
