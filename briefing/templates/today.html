@@ -9,9 +9,9 @@
 {% call p.page_head("Today", level=1, sub=(day.day | dayname) ~ " · " ~ (day.mail_state or "not mailed")) %}
   <a class="btn" href="/days/{{ day.day }}">Everything that day</a>
 {% endcall %}
-{%- if not page.lead %}
+{%- if not (page.lead or page.customers or page.kit or page.sections) %}
 {{ p.empty("Nothing picked", day.mail_state or "This edition had no stories.") }}
-{%- else %}
+{%- elif page.lead %}
 <section class="panel">{{ p.panel_head("Lead story") }}{{ it.row(page.lead, here, lead=true) }}</section>
 {%- endif %}
 {{ it.group("For your customers", page.customers, here) }}

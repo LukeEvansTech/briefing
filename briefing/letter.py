@@ -174,11 +174,16 @@ def render(s: Settings, page: dict) -> tuple[str, str, str]:
     return subject, html, "\n".join(lines)
 
 
+def empty(page: dict) -> bool:
+    """Whether a day shows no story at all: no lead, no customer or kit story, no section."""
+    return not (page["lead"] or page["customers"] or page["kit"] or page["sections"])
+
+
 def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
     """Mail the day; its state (``sent``, ``off``, ``failed: ...`` or nothing to send),
     recorded on the day."""
     page = content(db, day)
-    if page["lead"] is None:
+    if empty(page):  # a day with only customer or kit stories is still mailed, with no lead
         state = NOTHING
     elif not s.common.mail_on:
         state = "off"

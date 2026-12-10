@@ -610,3 +610,24 @@ def test_summaries_the_model_failed_make_the_run_partial(settings, db):
     )
     assert row["error"] == "2 summaries from feed text: the model gave none"
     assert db.one("SELECT status FROM edition_runs WHERE id = ?", run_id)["status"] == "partial"
+
+
+def test_a_day_with_only_customer_stories_is_still_mailed(settings, db):
+    s = settings(
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+        BRIEFING_PUBLIC_URL="https://briefing.example.test",
+    )
+    ids = sorted_items(db, 1)
+    db.run(
+        "UPDATE items SET day = '2026-12-10', customer = 'Cloud Suite' WHERE id = ?", ids[0]
+    )
+    db.run(
+        "INSERT INTO days (day, built_at, counts, mail_state)"
+        " VALUES ('2026-12-10', '2026-12-10 06:30:00', '{}', '')"
+    )
+    sent = []
+    said = letter.deliver(db, s, "2026-12-10", send=lambda *a: sent.append(a) or "sent")
+    assert said == "sent" and "For your customers" in sent[0][6]
+    assert "Lead story" not in sent[0][6]
