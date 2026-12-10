@@ -99,6 +99,17 @@ def content(db: DB, day: str) -> dict:
         if members:
             sections.append((slug, LABELS[slug], members))
     shown = len(customers) + len(kit) + len(rest) + (1 if lead else 0)
+    reports: dict[str, list[dict]] = {}
+    for r in db.all(
+        "SELECT i.id, i.story, i.url, s.title AS source_title FROM items i"
+        " JOIN sources s ON s.id = i.source_id WHERE i.day = ? AND i.story IS NOT NULL"
+        " ORDER BY s.title COLLATE NOCASE, i.id",
+        day,
+    ):
+        reports.setdefault(r["story"], []).append(dict(r))
+    for i in ([lead] if lead else []) + customers + kit + rest:
+        # the other reports of the story, as stored links with their source's name
+        i["also"] = [o for o in reports.get(i["story"] or "", []) if o["id"] != i["id"]]
     total = db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"]
     return {
         "day": day,

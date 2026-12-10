@@ -6,10 +6,12 @@
   <div>
     <b{% if lead %} class="title"{% endif %}><a href="{{ i.url }}" rel="noopener noreferrer">{{ i.title }}</a></b>
     <small class="muted">{{ i.source_title }} · {{ p.when(i.when, relative=true) }}
-      {%- if i.others %} · also reported by {{ i.others }}{% endif -%}
+      {%- if i.others and not i.also %} · also reported by {{ i.others }}{% endif -%}
       {%- if i.kit %} · {{ i.kit }}{% endif -%}
       {%- if i.customer %} · {{ i.customer }}{% endif -%}
     </small>
+    {%- if i.also %}<br><small class="muted">Also reported by
+      {%- for o in i.also %} <a href="{{ o.url }}" rel="noopener noreferrer">{{ o.source_title }}</a>{{ "," if not loop.last }}{% endfor %}</small>{% endif %}
     {%- if tag %}<p>{{ p.badge(tag, "bad") }}</p>{% endif %}
     {%- if i.summary %}<p>{{ i.summary }}</p>{% endif %}
     {%- if i.why %}<p class="muted small">{{ i.why }}</p>{% elif not i.summary and i.text %}<p class="muted small">{{ i.line }}</p>{% endif %}

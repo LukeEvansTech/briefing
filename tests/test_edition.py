@@ -254,3 +254,64 @@ def test_edition_sorts_the_backlog_and_counts_what_is_left(settings, db):
         run_id,
     )
     assert left["count"] == 1
+
+
+def test_same_as_is_checked():
+    answer = {
+        "ranked": [
+            {"id": 1, "same_as": 2},
+            {"id": 2, "same_as": 2},
+            {"id": 3, "same_as": 99},
+            {"id": 4, "same_as": True},
+            {"id": 5, "same_as": "1"},
+            {"id": 99, "same_as": 1},
+        ]
+    }
+    assert edition.same(answer, {1, 2, 3, 4, 5}) == {1: 2}
+
+
+def test_groups_are_led_by_the_best_ranked():
+    ranks = {1: (50.0, ""), 2: (90.0, ""), 3: (70.0, ""), 4: (10.0, "")}
+    lead = edition.groups([1, 2, 3, 4], {1: 3, 3: 2}, ranks)
+    assert lead == {1: 2, 2: 2, 3: 2, 4: 4}
+
+
+def test_one_event_from_three_sources_is_one_pick(settings, db):
+    s = settings()
+    made = []
+    for n in range(3):
+        sid = data.source(db, f"Source {n}", f"https://s{n}.example/feed")
+        made += data.items(db, sid, data.entries(1, prefix=f"Flaw{n}"))
+    for n, i in enumerate(made):
+        db.run(
+            "UPDATE items SET sorted_at = fetched, section = 'security', story = ? WHERE id = ?",
+            f"flaw key {n}",
+            i,
+        )
+    a, b, c = made
+
+    def ranked(prompt):
+        if not prompt.startswith("TASK: rank"):
+            return json.dumps({"summary": "Said."})
+        return json.dumps(
+            {
+                "ranked": [
+                    {"id": a, "score": 60, "why": "A.", "same_as": b},
+                    {"id": b, "score": 90, "why": "B.", "same_as": None},
+                    {"id": c, "score": 70, "why": "C.", "same_as": a},
+                ]
+            }
+        )
+
+    edition.run(db, s, mail=False, model=data.Model(ranked), read=lambda _u: "")
+    assert [r["id"] for r in db.all("SELECT id FROM items WHERE pick = 1")] == [b]
+    assert len({r["story"] for r in db.all("SELECT story FROM items")}) == 1
+    day = db.one("SELECT day FROM days")["day"]
+    page = letter.content(db, day)
+    assert page["lead"]["id"] == b
+    assert [(o["source_title"], o["url"]) for o in page["lead"]["also"]] == [
+        ("Source 0", "https://news.example/flaw0/0"),
+        ("Source 2", "https://news.example/flaw2/0"),
+    ]
+    _subject, html, _text = letter.render(s, page)
+    assert 'href="https://news.example/flaw2/0"' in html and "Also reported by" in html

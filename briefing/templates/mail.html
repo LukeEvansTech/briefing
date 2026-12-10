@@ -5,7 +5,9 @@
 <tr>
   <td class="fk-rule" style="padding:16px 20px;border-bottom:1px solid {{ d.light.rule }}">
     <a href="{{ i.url }}" class="fk-ink" style="display:block;font-size:{{ '20px' if big else '16px' }};line-height:1.25;font-weight:{{ 700 if big else 600 }};text-decoration:none;color:{{ d.light.ink }}">{{ i.title }}</a>
-    <div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">{{ i.source_title }}{% if about %} · {{ about }}{% endif %}{% if i.others %} · also reported by {{ i.others }}{% endif %}</div>
+    <div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">{{ i.source_title }}{% if about %} · {{ about }}{% endif %}</div>
+    {% if i.also %}<div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">Also reported by
+      {%- for o in i.also %} <a href="{{ o.url }}" class="fk-muted" style="color:{{ d.light.muted }}">{{ o.source_title }}</a>{{ "," if not loop.last }}{% endfor %}</div>{% endif %}
     {% if tag %}<div class="fk-bad" style="font-size:13px;font-weight:600;color:{{ d.light.bad }}">{{ tag }}</div>{% endif %}
     {% if i.line %}<div class="fk-ink" style="font-size:15px;margin-top:6px;color:{{ d.light.ink }}">{{ i.line }}</div>{% endif %}
     {% if i.summary and i.why %}<div class="fk-muted" style="font-size:13px;margin-top:6px;color:{{ d.light.muted }}">{{ i.why }}</div>{% endif %}
