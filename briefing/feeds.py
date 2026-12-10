@@ -201,10 +201,19 @@ def _entry(guid: str, url: str, title: str, text: str, author: str, when: Any) -
     )
 
 
+XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
+
+
+def _based(el: ET.Element, base: str) -> str:
+    """``base`` moved by the element's own ``xml:base``, which its children inherit."""
+    own = el.get(XML_BASE)
+    return urllib.parse.urljoin(base, own.strip()) if own and own.strip() else base
+
+
 def _atom_link(entry: ET.Element, base: str) -> str:
     for c in entry:
         if _local(c.tag) == "link" and c.get("rel", "alternate") == "alternate":
-            return web_link(c.get("href"), base)
+            return web_link(c.get("href"), _based(c, base))
     return ""
 
 
@@ -218,12 +227,13 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     kind = _local(root.tag)
     out: list[Entry | None] = []
     if kind == "feed":  # Atom
+        feed_base = _based(root, base)
         for e in (c for c in root if _local(c.tag) == "entry"):
             author = _child(e, "author")
             out.append(
                 _entry(
                     _text(e, "id"),
-                    _atom_link(e, base),
+                    _atom_link(e, _based(e, feed_base)),
                     _text(e, "title"),
                     _text(e, "summary", "content"),
                     _text(author, "name") if author is not None else "",

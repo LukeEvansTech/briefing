@@ -238,3 +238,18 @@ def test_a_guid_is_a_link_only_when_absolute_and_not_marked_otherwise():
     atom = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
 <entry><title>Id only</title><id>https://news.example/5</id></entry></feed>"""
     assert feeds.parse_xml(atom, "https://news.example/feed") == []
+
+
+def test_atom_xml_base_is_inherited():
+    body = b"""<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://blog.example/news/"><title>A</title>
+<entry xml:base="2026/"><title>One</title><link href="one"/></entry>
+<entry><title>Two</title><link xml:base="https://other.example/x/" href="two"/></entry>
+<entry><title>Three</title><link href="three"/></entry>
+</feed>"""
+    got = [e.url for e in feeds.parse_xml(body, "https://feeds.example/atom")]
+    assert got == [
+        "https://blog.example/news/2026/one",
+        "https://other.example/x/two",
+        "https://blog.example/news/three",
+    ]
