@@ -7,7 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import config, edition, fetch, letter, models, sort, sources
+from . import config, edition, fetch, letter, sources
 from .db import open_db
 
 
@@ -55,16 +55,22 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
         if not s.llm_on:
             print("no model configured (BRIEFING_LLM_URL)")
             return 1
-        done, failed = sort.run(db, models.sorter(s))
-        print(f"sorted {done}; {failed} batch(es) failed")
-        return 1 if failed and not done else 0
+        run_id = fetch.sort_only(db, s)
+        if not run_id:
+            print("a fetch is running")
+            return 1
+        row = db.one("SELECT status FROM fetch_runs WHERE id = ?", run_id)
+        print(f"sort run {run_id}: {row['status']}")
+        return 0 if row["status"] == "success" else 1
     if args.cmd == "edition":
         if args.dry_run:
             print("\n".join(edition.dry_run(db, s, args.day)))
             return 0
         run_id, said = edition.run(db, s, "manual", args.day, args.rebuild, not args.no_mail)
-        print(said if run_id or said != "built" else "already built (use --rebuild)")
-        return 0 if run_id or said == "built" else 1
+        print(
+            "already built (use --rebuild)" if said == "built" else f"edition run {run_id}: {said}"
+        )
+        return 0 if run_id else 1
     if args.cmd == "mail":
         if not db.one("SELECT 1 FROM days WHERE day = ?", args.day):
             print("no edition for that day")

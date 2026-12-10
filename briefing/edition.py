@@ -232,17 +232,31 @@ def run(
     model: Any = None,
     read: PageReader = feeds.read_page,
 ) -> tuple[int, str]:
-    """Build one edition; (its id in the ledger or 0, what happened)."""
+    """Build one edition; (its id in the ledger or 0 when another edition holds the lock, what
+    happened). Every build, from the schedule, the button or the command line, is a run in the
+    ledger, a day that is already built included."""
     with EDITION.only(db, EDITION_LOCK) as mine:
         if not mine:
             return 0, "busy"
         EDITION.mark_interrupted(db)
-        day = day or today(s.common.timezone)
-        built = db.one("SELECT built_at FROM days WHERE day = ?", day)
-        if built and not rebuild:
-            return 0, "built"
-        anchor = built["built_at"] if built else runs.now()
-        return _run(db, s, trigger, day, anchor, rebuild, mail, model or models.writer(s), read)
+        run_id = EDITION.start(db, trigger)
+        try:
+            day = day or today(s.common.timezone)
+            built = db.one("SELECT built_at FROM days WHERE day = ?", day)
+            if built and not rebuild:
+                EDITION.finish(db, run_id, status="success", alerts=f"{day} already built")
+                return run_id, "built"
+            anchor = built["built_at"] if built else runs.now()
+            model = model or models.writer(s)
+            said = _build(db, s, run_id, day, anchor, rebuild, model, read)
+            if said == "built":
+                said = _mail(db, s, run_id, day, mail)
+            store.add_spend(db, getattr(model.usage, "cost", 0.0))
+            EDITION.finish(db, run_id, alerts=said)
+            return run_id, said
+        except Exception as e:
+            EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
+            raise
 
 
 def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
@@ -255,28 +269,16 @@ def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
     return runs.begin(db, job, trigger, name=EDITION_LOCK)
 
 
-def _run(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    db: DB,
-    s: Settings,
-    trigger: str,
-    day: str,
-    anchor: str,
-    rebuild: bool,
-    mail: bool,
-    model: Any,
-    read: PageReader,
-) -> tuple[int, str]:
-    run_id = EDITION.start(db, trigger)
-    try:
-        said = _build(db, s, run_id, day, anchor, rebuild, model, read)
-        if said == "built" and mail:
-            said = letter.deliver(db, s, day)
-        store.add_spend(db, getattr(model.usage, "cost", 0.0))
-        EDITION.finish(db, run_id, alerts=said)
-        return run_id, said
-    except Exception as e:
-        EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
-        raise
+def _mail(db: DB, s: Settings, run_id: int, day: str, mail: bool) -> str:
+    """Send the day's mail as the run's last stage; what became of it."""
+    if not mail:
+        EDITION.source(db, run_id, "mail", 0)
+        return "built"
+    began = time.monotonic()
+    state = letter.deliver(db, s, day)
+    failed = state if state.startswith("failed") else None
+    EDITION.source(db, run_id, "mail", int(state == "sent"), failed, time.monotonic() - began)
+    return state
 
 
 def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -300,19 +302,19 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         began = time.monotonic()
         found = rank(db, model, reps)
         if found is None:
-            EDITION.source(db, run_id, "ranking", None, "the model gave no usable answer")
+            EDITION.source(db, run_id, "ranked", None, "the model gave no usable answer")
             raise RuntimeError("ranking failed")
         ranks = found
-        EDITION.source(db, run_id, "ranking", len(ranks), None, time.monotonic() - began)
+        EDITION.source(db, run_id, "ranked", len(ranks), None, time.monotonic() - began)
         picks = choose(reps, ranks, s.picks, s.per_section)
         began = time.monotonic()
         by_id = {r["id"]: r for r in reps}
         for n, item_id in enumerate(picks):
             summaries[item_id] = summarise(db, model, by_id[item_id], n == 0, read)
-        fell_back = sum(1 for _, f in summaries.values() if f == "feed")
-        EDITION.source(
-            db, run_id, "summaries", len(summaries), None, time.monotonic() - began, bool(fell_back)
-        )
+        read_n = sum(1 for _, f in summaries.values() if f == "article")
+        took = time.monotonic() - began
+        # partial: some picks were summarised from their feed text because the page was not read
+        EDITION.source(db, run_id, "articles", read_n, None, took, read_n < len(summaries))
     counts = {"items": len(rows), "stories": len(reps), "picks": len(picks)}
     with db.tx() as c:
         if rebuild:

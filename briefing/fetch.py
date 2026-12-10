@@ -183,11 +183,7 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
             FETCH.source(db, run_id, name, added, error, time.monotonic() - began)
             tried, read_any = True, read_any or error is None
         if s.llm_on:
-            began = time.monotonic()
-            done, failed = sort.run(db, model or models.sorter(s))
-            error = "the model gave no usable answer" if failed and not done else None
-            took = time.monotonic() - began
-            FETCH.source(db, run_id, SORTING, None if error else done, error, took, bool(failed))
+            sort_stage(db, run_id, model or models.sorter(s))
         # Sorting what was stored before does not make a fetch in which every source failed
         # any less failed.
         FETCH.finish(db, run_id, status="failed" if tried and not read_any else None)
@@ -195,6 +191,32 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
         FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
         raise
     return run_id
+
+
+def sort_stage(db: DB, run_id: int, model: Any) -> None:
+    """Sort what is waiting, as the run's ``sorting`` row."""
+    began = time.monotonic()
+    done, failed = sort.run(db, model)
+    error = "the model gave no usable answer" if failed and not done else None
+    took = time.monotonic() - began
+    FETCH.source(db, run_id, SORTING, None if error else done, error, took, bool(failed))
+
+
+def sort_only(db: DB, s: Settings, trigger: str = "manual", model: Any = None) -> int:
+    """Sorting with no reading, for the ``sort`` command: a fetch run with one row. Its id, or 0
+    when a fetch holds the lock."""
+    with FETCH.only(db, FETCH_LOCK) as mine:
+        if not mine:
+            return 0
+        FETCH.mark_interrupted(db)
+        run_id = FETCH.start(db, trigger)
+        try:
+            sort_stage(db, run_id, model or models.sorter(s))
+            FETCH.finish(db, run_id)
+        except Exception as e:
+            FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
+            raise
+        return run_id
 
 
 def dry_run(

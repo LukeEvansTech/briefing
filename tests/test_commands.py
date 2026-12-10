@@ -1,0 +1,61 @@
+"""Every run from the command line leaves its record in the ledger."""
+
+from briefing import __main__ as cli
+from briefing import fetch
+from briefing.db import open_db
+
+from . import data
+
+
+def stages(db, table, run_id):
+    return [
+        r["name"]
+        for r in db.all(f"SELECT name FROM {table} WHERE run_id = ? ORDER BY rowid", run_id)
+    ]
+
+
+def test_sort_and_edition_commands_record_their_runs(settings):
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    sid = data.source(db)
+    fetch.store(db, sid, data.entries(3))
+    assert cli.main(["sort"]) == 0
+    run = db.one("SELECT * FROM fetch_runs ORDER BY id DESC LIMIT 1")
+    assert run["trigger"] == "manual" and run["status"] == "success"
+    assert stages(db, "fetch_run_sources", run["id"]) == [fetch.SORTING]
+
+    assert cli.main(["edition", "--no-mail"]) == 0
+    run = db.one("SELECT * FROM edition_runs ORDER BY id DESC LIMIT 1")
+    assert run["finished"] and run["status"] in ("success", "partial")
+    assert stages(db, "edition_run_sources", run["id"]) == [
+        "candidates",
+        "ranked",
+        "articles",
+        "mail",
+    ]
+    articles = db.one(
+        "SELECT * FROM edition_run_sources WHERE run_id = ? AND name = 'articles'", run["id"]
+    )
+    assert articles["count"] == 0 and articles["partial"]  # every page fell back to feed text
+
+    assert cli.main(["edition", "--no-mail"]) == 0  # already built: still a run
+    assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 2
+    assert cli.main(["edition", "--dry-run"]) == 0
+    assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 2
+
+
+def test_failed_model_set_up_is_still_a_failed_run(settings, monkeypatch):
+    from briefing import edition, models
+
+    s = settings()
+    db = open_db(s.common.db_path)
+
+    def broken(_s):
+        raise ValueError("no model")
+
+    monkeypatch.setattr(models, "writer", broken)
+    try:
+        edition.run(db, s, mail=False)
+    except ValueError:
+        pass
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
