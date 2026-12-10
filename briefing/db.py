@@ -8,6 +8,7 @@ per job, each with its own lock: fetches (``fetch_runs``) and editions (``editio
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -171,7 +172,7 @@ def topic_scores(db: DB) -> dict[str, float]:
 
 
 def add_spend(db: DB, cost: float) -> None:
-    if not cost:
+    if not (math.isfinite(cost) and cost > 0):  # the provider's figure, never trusted blindly
         return
     with write(db) as c:  # two runs adding at once must not lose one's cost
         row = c.execute("SELECT value FROM kv WHERE key = 'model_spend'").fetchone()

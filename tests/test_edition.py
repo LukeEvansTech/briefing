@@ -631,3 +631,21 @@ def test_a_day_with_only_customer_stories_is_still_mailed(settings, db):
     said = letter.deliver(db, s, "2026-12-10", send=lambda *a: sent.append(a) or "sent")
     assert said == "sent" and "For your customers" in sent[0][6]
     assert "Lead story" not in sent[0][6]
+
+
+def test_scores_that_are_not_finite_numbers_are_dropped():
+    answer = json.loads(
+        '{"ranked": [{"id": 1, "score": NaN}, {"id": 2, "score": 1e999},'
+        ' {"id": 3, "score": -Infinity}, {"id": 4, "score": 1' + "0" * 400 + '},'
+        ' {"id": 5, "score": 42}]}'
+    )
+    assert edition.scored(answer, {1, 2, 3, 4, 5}) == {5: (42.0, "")}
+
+
+def test_a_spend_that_is_not_a_finite_number_is_ignored(db):
+    from briefing.db import add_spend
+
+    add_spend(db, 1.0)
+    for bad in (float("nan"), float("inf"), -2.0):
+        add_spend(db, bad)
+    assert db.get("model_spend", 0.0) == 1.0

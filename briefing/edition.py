@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import logging
 import re
 import time
@@ -172,7 +173,13 @@ def scored(answer: Any, ids: set[int]) -> dict[int, tuple[float, str]]:
             continue
         if isinstance(score, bool) or not isinstance(score, (int, float)):
             continue
-        out[item_id] = (max(0.0, min(100.0, float(score))), sentence(row.get("why"), WHY_MAX))
+        try:  # NaN, infinity or an integer too big for a float is not a score
+            value = float(score)
+        except OverflowError:
+            continue
+        if not math.isfinite(value):
+            continue
+        out[item_id] = (max(0.0, min(100.0, value)), sentence(row.get("why"), WHY_MAX))
     return out
 
 
