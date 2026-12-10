@@ -88,8 +88,11 @@ def test_edition_builds_once_and_falls_back_to_feed_text(settings, db):
     run_id, said = edition.run(db, s, mail=False, model=model, read=blocked)
     assert run_id and said == "built"
     lead = db.one("SELECT * FROM items WHERE lead = 1")
-    assert lead["id"] == ids[0] and lead["summary_from"] == "feed"
-    assert lead["summary"] is None  # the summary carried a link, so it was not kept
+    assert lead["id"] == ids[0] and lead["summary_from"] == edition.FALLBACK
+    # the summary carried a link, so it was not kept: asked once more, then the feed's text
+    assert lead["summary"] == "Invented text."
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1 AND summary IS NULL")["n"] == 0
+    assert sum(not p.startswith("TASK: rank") for p in model.prompts) == 8  # each asked twice
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1")["n"] == 4
     calls = len(model.prompts)
     run_id, said = edition.run(db, s, mail=False, model=model, read=blocked)
@@ -537,3 +540,10 @@ def test_a_failed_build_still_counts_what_the_writer_spent(settings, db):
     except RuntimeError:
         pass
     assert db.get("model_spend", 0.0) == 2.0
+
+
+def test_a_failed_summary_is_asked_again_then_trimmed_feed_text():
+    long = "First sentence here. " * 30
+    assert edition.trimmed(long).endswith("here.") and len(edition.trimmed(long)) <= 400
+    assert edition.trimmed("one two " * 100).endswith("…")
+    assert edition.trimmed("") == ""

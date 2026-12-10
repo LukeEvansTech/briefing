@@ -297,10 +297,29 @@ def choose(
 PageReader = Callable[[str], str]
 
 
+FALLBACK = "feed fallback"  # summary_from when the model gave no summary: the feed's own text
+FALLBACK_MAX = 400
+
+
+def trimmed(text: str, cap: int = FALLBACK_MAX) -> str:
+    """Text cut to its last whole sentence under ``cap`` (or its last whole word, with an
+    ellipsis, when no sentence ends in time)."""
+    text = feeds.squash(text or "")
+    if len(text) <= cap:
+        return text
+    cut = text[:cap]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind(".\u201d "))
+    if end > 0:
+        return cut[: end + 1]
+    return cut[: cut.rfind(" ")].rstrip(",;:") + "…" if " " in cut else cut[: cap - 1] + "…"
+
+
 def summarise(
     db: DB, model: Any, item: dict, lead: bool, read: PageReader
-) -> tuple[str | None, str]:
-    """(summary or None, where its text came from: ``article`` or ``feed``)."""
+) -> tuple[str, str]:
+    """(summary, where its text came from: ``article``, ``feed`` or ``FALLBACK``). Never empty:
+    a summary the model fails twice is the feed's own text, trimmed, so one failure never stops
+    the edition or its mail."""
     try:
         text = read(item["url"]) if not item["url"].startswith("https://www.reddit.com/") else ""
     except Exception as e:  # pylint: disable=broad-exception-caught
@@ -312,15 +331,18 @@ def summarise(
     length = "four or five sentences" if lead else "two or three sentences"
     data = {"title": item["title"], "source": item["source_title"], "text": text}
     prompt = SUMMARY.format(length=length, data=models.data_block(data))
-    answer = models.ask(
-        db,
-        model,
-        prompt,
-        SUMMARY_ANSWER,
-        ok=lambda a: bool(sentence(a.get("summary"), SUMMARY_MAX)),
-    )
-    said = sentence(answer.get("summary") if isinstance(answer, dict) else None, SUMMARY_MAX)
-    return (said or None), source
+    for _ in range(2):  # a failed answer is never cached, so the second ask is a fresh one
+        answer = models.ask(
+            db,
+            model,
+            prompt,
+            SUMMARY_ANSWER,
+            ok=lambda a: bool(sentence(a.get("summary"), SUMMARY_MAX)),
+        )
+        said = sentence(answer.get("summary") if isinstance(answer, dict) else None, SUMMARY_MAX)
+        if said:
+            return said, source
+    return trimmed(item["text"]) or item["title"], FALLBACK
 
 
 def run(
