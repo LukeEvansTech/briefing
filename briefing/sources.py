@@ -29,7 +29,10 @@ def shown(url: str) -> str:
         return url
     p = urllib.parse.urlsplit(url)
     host = p.hostname or ""
-    port = f":{p.port}" if p.port else ""
+    try:
+        port = f":{p.port}" if p.port else ""
+    except ValueError:  # a port that is not a number: show nothing rather than fail the page
+        return ""
     return f"{p.scheme}://{host}{port}{p.path}" if host else ""
 
 
@@ -42,6 +45,8 @@ def clean(kind: str, title: str, url: str, section: str, limit: int) -> dict[str
     if kind == "rss":
         if not feeds.web_link(url) or urllib.parse.urlsplit(url).scheme not in ("http", "https"):
             raise ValueError("A feed's address starts with https:// or http://.")
+        if not shown(url):
+            raise ValueError("A feed's address needs a host and, if any, a port number.")
     else:
         try:
             url = f"r/{reddit.subreddit(url)}"

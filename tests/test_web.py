@@ -257,3 +257,13 @@ def test_sources_count_the_last_day_and_week(made):
     row = next(r for r in view.sources(db, {}) if r["id"] == sid)
     assert (row["today"], row["week"]) == (2, 3)
     assert "Last 24 hours" in c.get("/sources").text
+
+
+def test_a_bad_port_is_refused_and_never_breaks_the_page():
+    assert sources.shown("https://news.example:invalid/feed") == ""
+    try:
+        sources.clean("rss", "", "https://news.example:invalid/feed", "other", 10)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a bad port was accepted")
