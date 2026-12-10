@@ -1,0 +1,10 @@
+[project]
+name = "briefing"
+version = "0.1.0"
+description = "A personal daily news app: feeds, model-sorted picks, one mail a day."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
