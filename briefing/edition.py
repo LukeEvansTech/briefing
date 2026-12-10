@@ -571,7 +571,8 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
         c.execute(
             "INSERT INTO days (day, built_at, counts, mail_state) VALUES (?, ?, ?, '')"
-            " ON CONFLICT(day) DO UPDATE SET counts = excluded.counts",
+            # a rebuild is a new edition: unsent until delivery says otherwise
+            " ON CONFLICT(day) DO UPDATE SET counts = excluded.counts, mail_state = ''",
             (day, anchor, json.dumps(counts)),
         )
 
