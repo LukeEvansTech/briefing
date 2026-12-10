@@ -160,8 +160,11 @@ def web_link(url: Any, base: str = "") -> str:
     """An absolute http(s) link, or '' for anything else (``javascript:``, ``data:``)."""
     if not isinstance(url, str) or not url.strip():
         return ""
-    full = urllib.parse.urljoin(base, url.strip()) if base else url.strip()
-    parts = urllib.parse.urlsplit(full)
+    try:  # a malformed address (an unclosed "[") raises here
+        full = urllib.parse.urljoin(base, url.strip()) if base else url.strip()
+        parts = urllib.parse.urlsplit(full)
+    except ValueError:
+        return ""
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return ""
     return full
@@ -233,7 +236,10 @@ XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 def _based(el: ET.Element, base: str) -> str:
     """``base`` moved by the element's own ``xml:base``, which its children inherit."""
     own = el.get(XML_BASE)
-    return urllib.parse.urljoin(base, own.strip()) if own and own.strip() else base
+    try:
+        return urllib.parse.urljoin(base, own.strip()) if own and own.strip() else base
+    except ValueError:  # a malformed xml:base is ignored, not fatal to the feed
+        return base
 
 
 def _atom(entry: ET.Element, *names: str) -> tuple[str, bool]:

@@ -332,3 +332,11 @@ def test_a_search_index_made_after_items_holds_them(settings):
     db = open_db(s.common.db_path)
     assert view.search(db, "number", 1)["pg"].total == 3
     assert sources.delete(db, sid, 1) == "deleted"
+
+
+def test_a_malformed_address_shows_the_form_with_its_error(made):
+    c, db, _ = made
+    form = {"kind": "rss", "url": "https://[news.example/feed", "section": "other", "limit": "5"}
+    got = c.post("/sources", data=form, headers=ORIGIN)
+    assert got.status_code == 200 and "starts with https://" in got.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0

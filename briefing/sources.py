@@ -28,18 +28,21 @@ def shown(url: str) -> str:
     string (where a private feed keeps its key) is never shown."""
     if url.startswith("r/"):
         return url
-    p = urllib.parse.urlsplit(url)
-    host = p.hostname or ""
-    try:
+    try:  # a malformed address or a port that is not a number: show nothing, never fail
+        p = urllib.parse.urlsplit(url)
+        host = p.hostname or ""
         port = f":{p.port}" if p.port else ""
-    except ValueError:  # a port that is not a number: show nothing rather than fail the page
+    except ValueError:
         return ""
     return f"{p.scheme}://{host}{port}{p.path}" if host else ""
 
 
 def signed_in(url: str) -> bool:
     """Whether an address carries a user or password part."""
-    return "@" in urllib.parse.urlsplit(url.strip()).netloc
+    try:
+        return "@" in urllib.parse.urlsplit(url.strip()).netloc
+    except ValueError:  # malformed: clean() refuses it as not an address
+        return False
 
 
 def clean(kind: str, title: str, url: str, section: str, limit: int) -> dict[str, Any]:
