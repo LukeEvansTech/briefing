@@ -19,6 +19,19 @@ ORDER = " ".join(f"WHEN '{s}' THEN {n}" for n, s in enumerate(SLUGS))  # slugs, 
 WORD = re.compile(r"\w+", re.U)
 
 
+def day_page_of(db: DB, day: str, item_id: int) -> int | None:
+    """The page of the unfiltered day that shows the item, or None when it is not that day's."""
+    ids = [
+        r["id"]
+        for r in db.all(
+            f"SELECT i.id FROM items i WHERE i.day = ? ORDER BY CASE COALESCE(i.section, 'other')"  # nosec B608
+            f" {ORDER} END, i.pick DESC, i.rank DESC, i.id",
+            day,
+        )
+    ]
+    return ids.index(item_id) // PER_PAGE + 1 if item_id in ids else None
+
+
 def day_items(db: DB, day: str, q: Any, page: int) -> dict:
     """Everything a day carries, grouped by section (picks first), with the page's filters."""
     where: list[str] = ["i.day = ?"]

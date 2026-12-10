@@ -144,6 +144,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         if row is None:
             raise pages.not_found("No edition for that day.", "Open Days", "/days")
         q = request.query_params
+        if q.get("item", "").isdigit():  # a link from Search: open the page that shows it
+            n = view.day_page_of(db, day, int(q["item"])) or 1
+            return RedirectResponse(f"/days/{day}?page={n}#item-{q['item']}", status_code=303)
         found = view.day_items(db, day, q, page_number(request))
         query = {k: q[k] for k in ("section", "source", "picks", "unvoted") if q.get(k)}
         return page(
