@@ -379,9 +379,7 @@ def _sort(db: DB, s: Settings, run_id: int, anchor: str, sort_model: Any) -> int
     span = window(anchor)
     if sort_model is not None or s.llm_on:
         model = sort_model or models.sorter(s)
-        left = fetch.sort_stage(db, EDITION, run_id, model, s.sort_max, span)
-        store.add_spend(db, getattr(model.usage, "cost", 0.0))
-        return left
+        return fetch.sort_stage(db, EDITION, run_id, model, s.sort_max, span)  # counts its spend
     left = sort.waiting(db, span)
     EDITION.source(db, run_id, fetch.LEFT, left, None, 0.0, left > 0)
     return left

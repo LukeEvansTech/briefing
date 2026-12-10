@@ -407,3 +407,13 @@ def test_stories_past_the_cap_wait_for_the_next_edition(settings, db):
     assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == edition.MAX_CANDIDATES + 10
     edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NULL")["n"] == 10
+
+
+def test_sorting_during_an_edition_is_paid_for_once(settings, db):
+    s = settings()
+    sid = data.source(db)
+    ids = data.items(db, sid, data.entries(2))
+    sorter = data.Model(json.dumps({"items": [{"id": i, "section": "ai"} for i in ids]}))
+    sorter.usage.cost = 1.5
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "", sort_model=sorter)
+    assert db.get("model_spend", 0.0) == 1.5
