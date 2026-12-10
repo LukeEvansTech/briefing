@@ -222,3 +222,17 @@ def test_an_unexpected_error_in_one_source_does_not_stop_the_others(settings, db
     fetch.run(db, s, reader=Fine(data.entries(1)))
     assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 1
     assert db.one("SELECT status FROM fetch_runs")["status"] == "partial"
+
+
+def test_a_guid_is_a_link_only_when_absolute_and_not_marked_otherwise():
+    body = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>
+<item><title>Opaque</title><guid isPermaLink="false">opaque-1</guid></item>
+<item><title>Relative</title><guid>posts/2</guid></item>
+<item><title>Not a permalink</title><guid isPermaLink="false">https://news.example/3</guid></item>
+<item><title>Permalink</title><guid>https://news.example/4</guid></item>
+</channel></rss>"""
+    got = feeds.parse_xml(body, "https://news.example/feed")
+    assert [(e.title, e.url) for e in got] == [("Permalink", "https://news.example/4")]
+    atom = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+<entry><title>Id only</title><id>https://news.example/5</id></entry></feed>"""
+    assert feeds.parse_xml(atom, "https://news.example/feed") == []

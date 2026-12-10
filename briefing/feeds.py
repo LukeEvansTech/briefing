@@ -237,10 +237,12 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
             link = web_link(_text(e, "link"), base)
             about = next((v for k, v in e.attrib.items() if _local(k) == "about"), "")
             guid = _text(e, "guid") or about
+            guid_el = _child(e, "guid")
+            permalink = guid_el is None or guid_el.get("isPermaLink", "true").lower() != "false"
             out.append(
                 _entry(
                     guid,
-                    link or web_link(guid, base),
+                    link or (web_link(guid) if permalink else ""),  # absolute only: no base
                     _text(e, "title"),
                     _text(e, "description", "encoded"),
                     _text(e, "creator", "author"),
