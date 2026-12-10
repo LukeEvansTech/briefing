@@ -306,6 +306,7 @@ def test_one_event_from_three_sources_is_one_pick(settings, db):
     edition.run(db, s, mail=False, model=data.Model(ranked), read=lambda _u: "")
     assert [r["id"] for r in db.all("SELECT id FROM items WHERE pick = 1")] == [b]
     assert len({r["story"] for r in db.all("SELECT story FROM items")}) == 1
+    assert json.loads(db.one("SELECT counts FROM days")["counts"])["stories"] == 1
     day = db.one("SELECT day FROM days")["day"]
     page = letter.content(db, day)
     assert page["lead"]["id"] == b

@@ -447,7 +447,9 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         }
         reps = [r for r in reps if (r["story"] or f"#{r['id']}") in kept]
         rows = [r for r in rows if (r["story"] or f"#{r['id']}") in kept]
-    counts = {"items": len(rows), "stories": len(reps), "picks": len(picks), "unsorted": left}
+    merged = merged_stories(reps, lead)
+    stories = {merged.get(k, k) for k in (r["story"] or f"#{r['id']}" for r in reps)}
+    counts = {"items": len(rows), "stories": len(stories), "picks": len(picks), "unsorted": left}
     with db.tx() as c:
         if rebuild:
             c.execute(
@@ -456,7 +458,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
                 (day,),
             )
         c.executemany("UPDATE items SET day = ? WHERE id = ?", [(day, r["id"]) for r in rows])
-        for old, new in merged_stories(reps, lead).items():
+        for old, new in merged.items():
             c.executemany(
                 "UPDATE items SET story = ? WHERE id = ?",
                 [(new, r["id"]) for r in rows if (r["story"] or f"#{r['id']}") == old],
