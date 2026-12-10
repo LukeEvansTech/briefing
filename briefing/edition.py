@@ -69,7 +69,11 @@ ALREADY = "already built"  # what ``run`` says of a day built before, so built n
 
 def valid_day(text: str) -> str:
     """``text`` when it is a real calendar date written YYYY-MM-DD; ValueError otherwise."""
-    if not isinstance(text, str) or len(text) != 10 or dt.date.fromisoformat(text).isoformat() != text:
+    if (
+        not isinstance(text, str)
+        or len(text) != 10
+        or dt.date.fromisoformat(text).isoformat() != text
+    ):
         raise ValueError(f"not a day written YYYY-MM-DD: {text!r}")
     return text
 
