@@ -51,7 +51,7 @@ To look at the pages with invented data and no network:
 | `BRIEFING_DB`                                                      |                 | The database file itself, instead of one in `BRIEFING_DATA`                                         |
 | `BRIEFING_TZ`                                                      | `Europe/London` | Zone for schedules and times shown                                                                  |
 | `BRIEFING_PUBLIC_URL`                                              |                 | The app's address: links in mail, and an allowed host                                               |
-| `BRIEFING_ALLOWED_HOSTS`                                           |                 | More hostnames pages answer under (comma-separated)                                                |
+| `BRIEFING_ALLOWED_HOSTS`                                           |                 | More hostnames pages answer under (comma-separated)                                                 |
 | `BRIEFING_FETCH_SCHEDULE`                                          | `7 * * * *`     | When to fetch (cron)                                                                                |
 | `BRIEFING_EDITION_SCHEDULE`                                        | `15 6 * * *`    | When to build the edition (cron)                                                                    |
 | `BRIEFING_SCHEDULER`                                               | `on`            | `off` runs no schedule (commands only)                                                              |
