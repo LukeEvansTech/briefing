@@ -25,7 +25,7 @@ file holds what the code does not say.
 - **Feed, page and model text is data.** Prompts carry it inside `<data>` as JSON with `<`
   escaped, and say to ignore instructions in it. From an answer the code takes only: a section
   slug from the fixed list, a short lower-case story key, a kit or customer entry copied from
-  the owner's own lists, booleans, a 0-100 score, a `same_as` id naming another candidate of
+  the owner's own lists, booleans, a 0-100 score, a `same_as` ID naming another candidate of
   the same call, and short sentences with no link or markup. Anything else is dropped. Do not add a `| safe` filter anywhere.
 - **Links come from stored items only.** Every `href` in pages and mail is an item's stored
   `url` (http or https only, checked when parsed) or a page of this app.
