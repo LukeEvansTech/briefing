@@ -464,7 +464,7 @@ def test_unranked_candidates_wait_for_the_next_edition(settings, db):
     assert not any('"ranked"' in r["answer"] for r in cached)  # a partial answer is not kept
     assert json.loads(db.one("SELECT counts FROM days")["counts"])["items"] == 1
     ranked = db.one("SELECT error FROM edition_run_sources WHERE name = 'ranked'")
-    assert ranked["error"] == "3 stories not ranked: the model left them out"
+    assert ranked["error"] == "3 stories not ranked: a batch failed or the model left them out"
 
 
 def test_stories_past_the_cap_wait_for_the_next_edition(settings, db):
@@ -731,3 +731,68 @@ def test_a_mailed_day_stays_built_after_its_items_are_deleted(db):
         " VALUES ('2026-12-10', '2026-12-10 06:15:00', 'sent')"
     )
     assert edition.built(db, "2026-12-10")
+
+
+def candidate_count(prompt):
+    return len(json.loads(prompt.split("<data>\n", 1)[1].split("\n</data>", 1)[0])["candidates"])
+
+
+def test_ranking_goes_in_batches_and_skips_a_batch_that_fails(settings, db, caplog):
+    import logging
+
+    s = settings()
+    for k in range(3):  # one read keeps at most 60
+        data.items(
+            db,
+            data.source(db, f"Source {k}", f"https://s{k}.example/feed"),
+            data.entries(40, f"S{k}"),
+        )
+    db.run("UPDATE items SET sorted_at = fetched, section = 'ai', story = 'story ' || id")
+    seen: list[int] = []
+
+    def flaky(prompt):
+        if prompt.startswith("TASK: rank"):
+            seen.append(candidate_count(prompt))
+            if len(seen) in (2, 3):  # the second batch, and its second ask
+                return "not json"
+            return ranker(prompt)
+        return answer(prompt)
+
+    model = data.Model(flaky)
+    with caplog.at_level(logging.WARNING):
+        run_id, said = edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    assert said == "built"
+    assert seen == [50, 50, 50, 20]
+    rank_budgets = [b for p, b in zip(model.prompts, model.budgets) if p.startswith("TASK: rank")]
+    assert rank_budgets == [120 * n + 1000 for n in seen]
+    row = db.one(
+        "SELECT count, error FROM edition_run_sources WHERE run_id = ? AND name = 'ranked'", run_id
+    )
+    assert row["count"] == 70 and row["error"].startswith("50 stories not ranked")
+    unranked = db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NULL")["n"]
+    assert unranked >= 50  # the failed batch waits for the next edition
+    failed = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert [m for m in failed if m.startswith("TASK: rank")] == [
+        "TASK: rank news stories on test-model: the answer was unparsable or incomplete"
+    ] * 2
+    assert not any("S0 number" in r.getMessage() for r in caplog.records)  # never the prompt
+
+
+def test_ranking_fails_only_when_no_batch_answers(settings, db):
+    s = settings()
+    sorted_items(db, 60)
+    model = data.Model(lambda p: "not json" if p.startswith("TASK: rank") else answer(p))
+    try:
+        edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    except RuntimeError:
+        pass
+    assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
+    assert db.one("SELECT COUNT(*) AS n FROM days")["n"] == 0
+
+
+def test_models_wait_five_minutes(settings):
+    from briefing import models
+
+    s = settings(BRIEFING_LLM_URL="https://llm.example", BRIEFING_LLM_KEY="k")
+    assert models.writer(s).timeout == models.TIMEOUT == 300
+    assert models.sorter(s).timeout == 300

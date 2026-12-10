@@ -27,10 +27,10 @@ from .db import EDITION, EDITION_LOCK
 
 log = logging.getLogger(__name__)
 WINDOW_H = 36  # an edition looks back at most this far
-RANK_CHUNK = 120  # candidates per ranking call
-MAX_CANDIDATES = 2 * RANK_CHUNK
+RANK_CHUNK = 50  # candidates per ranking call: 120 timed out or was cut off under load
+MAX_CANDIDATES = 240
 VOTES_SHOWN = 200
-ANSWER = 12000
+RANK_TOKENS, RANK_TOKENS_BASE = 120, 1000  # a ranking call's output budget: per candidate, plus
 SUMMARY_ANSWER = 4000
 WHY_MAX = 240
 SUMMARY_MAX = 1500
@@ -244,9 +244,10 @@ Ranked = tuple[dict[int, tuple[float, str]], dict[int, int]]
 
 
 def rank(db: DB, model: Any, reps: list[dict], store_answers: bool = True) -> Ranked | None:
-    """(scores, each story's group leader) for the stories; None when any call gave no usable
-    answer. A story left without a score (past the cap, or left out of the answer) has none, so
-    it stays out of this edition and can go in the next."""
+    """(scores, each story's group leader) for the stories, ranked in batches; None when no
+    batch gave a usable answer. A batch that fails twice is skipped, and a story left without a
+    score (in that batch, past the cap, or left out of an answer) has none, so it stays out of
+    this edition and can go in the next."""
     chosen = sorted(reps, key=lambda r: (-r["source_score"], -r["id"]))[:MAX_CANDIDATES]
     out: dict[int, tuple[float, str]] = {}
     links: dict[int, int] = {}
@@ -261,14 +262,15 @@ def rank(db: DB, model: Any, reps: list[dict], store_answers: bool = True) -> Ra
             return bool(scored(answer, ids))
 
         prompt = rank_prompt(db, chunk)
-        answer = models.ask(db, model, prompt, ANSWER, ok=whole, store=store_answers)
+        budget = RANK_TOKENS * len(chunk) + RANK_TOKENS_BASE
+        answer = models.ask(db, model, prompt, budget, ok=whole, store=store_answers)
         if answer is None:  # asked once more, and a partial answer is used but never kept
-            answer = models.ask(db, model, prompt, ANSWER, ok=some, store=False)
+            answer = models.ask(db, model, prompt, budget, ok=some, store=False)
         got = scored(answer, ids)
-        if not got:
-            return None
         out.update(got)
-        links.update(same(answer, ids))
+        links.update(same(answer, ids) if got else {})
+    if not out:
+        return None
     return out, groups([r["id"] for r in reps], links, out)
 
 
@@ -506,7 +508,11 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
             raise RuntimeError("ranking failed")
         ranks, lead = found
         omitted = min(len(reps), MAX_CANDIDATES) - len(ranks)  # past the cap is by design
-        error = f"{omitted} stories not ranked: the model left them out" if omitted > 0 else None
+        error = (
+            f"{omitted} stories not ranked: a batch failed or the model left them out"
+            if omitted > 0
+            else None
+        )
         took = time.monotonic() - began
         EDITION.source(db, run_id, "ranked", len(ranks), error, took, omitted > 0)
         leaders = [r for r in reps if lead[r["id"]] == r["id"]]

@@ -110,6 +110,7 @@ class Model:
     def __init__(self, *answers, finish: str = "stop") -> None:
         self.answers = list(answers)
         self.prompts: list[str] = []
+        self.budgets: list[int | None] = []  # max_tokens of each call
         self.finish = finish
         self.model, self.url = "test-model", "test"
         self.usage = SimpleNamespace(calls=0, cost=0.0)
@@ -118,6 +119,7 @@ class Model:
         from fieldkit.llm import Completion  # pylint: disable=import-outside-toplevel
 
         self.prompts.append(prompt)
+        self.budgets.append(_a[1] if len(_a) > 1 else _kw.get("max_tokens"))
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         text = answer(prompt) if callable(answer) else answer
         return Completion(text, self.finish)

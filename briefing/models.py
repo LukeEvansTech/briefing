@@ -12,6 +12,7 @@ and mail still use the network (``scripts/demo.py`` is the run that reaches none
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any, Callable
 
@@ -20,6 +21,9 @@ from fieldkit.db import DB
 from fieldkit.llm import LLM, Completion, parse_json
 
 from .config import SLUGS, Settings
+
+log = logging.getLogger(__name__)
+TIMEOUT = 300  # seconds a model call may take: a big batch under load took longer than 180
 
 DATA = re.compile(r"<data>\n(.*)\n</data>", re.S)
 
@@ -36,11 +40,22 @@ class _Watched:
         self._model = model
         self.model = model.model
         self.finish: str | None = None
+        self.called = self.failed = False
 
     def complete_full(self, *args: Any, **kw: Any) -> Any:
         out = self._model.complete_full(*args, **kw)
+        self.called, self.failed = True, out is None
         self.finish = getattr(out, "finish", None)
         return out
+
+
+def _why(called: bool, failed: bool, finish: str | None) -> str:
+    """Why a model call gave nothing usable, in words that hold no prompt or answer text."""
+    if failed:
+        return "the call failed (timeout or connection)"
+    if called and finish not in llm_cache.NORMAL_STOPS:
+        return f"the answer ended with finish reason {finish!r}"
+    return "the answer was unparsable or incomplete"
 
 
 def ask(
@@ -56,15 +71,28 @@ def ask(
     answer, one with no JSON object and one ``ok`` refuses are None and never stored, so they
     are asked again. With ``store`` False (a dry run) the model is asked directly and nothing
     is written."""
+    first = prompt.split("\n", 1)[0]
+    task = first[:40] if first.startswith("TASK:") else "model call"  # the template, never data
     if not store:
         done = model.complete_full(prompt, None, max_tokens, extra=extra)
         found = parse_json(done.text) if done and done.finish in llm_cache.NORMAL_STOPS else None
-        return found if found and (ok is None or ok(found)) else None
+        if found and (ok is None or ok(found)):
+            return found
+        log.warning(
+            "%s on %s: %s",
+            task,
+            model.model,
+            _why(True, done is None, getattr(done, "finish", None)),
+        )
+        return None
     # shortcut: llm_cache.ask returns a cut-off answer without saying so (it only declines to
     # store it), so the finish reason is read here; drop this when fieldkit reports it.
     watched = _Watched(model)
     answer = llm_cache.ask(db, watched, prompt, max_tokens=max_tokens, ok=ok, extra=extra)
-    if watched.finish not in llm_cache.NORMAL_STOPS:
+    if answer is None or (watched.called and watched.finish not in llm_cache.NORMAL_STOPS):
+        log.warning(
+            "%s on %s: %s", task, model.model, _why(watched.called, watched.failed, watched.finish)
+        )
         return None
     return answer
 
@@ -72,13 +100,13 @@ def ask(
 def sorter(s: Settings) -> Any:
     if s.fake_llm:
         return Fake(s.model_sort)
-    return LLM(s.common.llm_url, s.common.llm_key, s.model_sort, timeout=180)
+    return LLM(s.common.llm_url, s.common.llm_key, s.model_sort, timeout=TIMEOUT)
 
 
 def writer(s: Settings) -> Any:
     if s.fake_llm:
         return Fake(s.model_write)
-    return LLM(s.common.llm_url, s.common.llm_key, s.model_write, timeout=240)
+    return LLM(s.common.llm_url, s.common.llm_key, s.model_write, timeout=TIMEOUT)
 
 
 class Fake:

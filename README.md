@@ -16,8 +16,9 @@ items up and down.
   is urgent.
 - **Edition** (daily): takes every sorted item of the last 36 hours not yet in an edition,
   folds reports of one story together, ranks them against the owner's profile and past votes
-  with the write model (at most 240 stories, those from the best-scored sources first; the rest
-  wait for the next edition while they are still inside the 36 hours), picks up to 25 (at most 5 a section; Collecting and Retro gaming only
+  with the write model (at most 240 stories, those from the best-scored sources first, 50 a
+  call; a call that fails twice is skipped, and its stories and the rest wait for the next
+  edition while they are still inside the 36 hours), picks up to 25 (at most 5 a section; Collecting and Retro gaming only
   at a score of 80 or more), summarises each from its article (or the feed text when the page
   cannot be read) and mails the day: the lead story, For your customers, Affects your kit,
   then the picks by section and a link to the day page.
