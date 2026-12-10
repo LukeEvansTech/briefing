@@ -363,3 +363,16 @@ def test_a_refused_address_is_echoed_without_its_query(made, monkeypatch):
     assert 'value="https://feeds.example/rss"' in got.text
     assert "the part after ? was taken out" in got.text
     assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_an_address_typed_under_reddit_is_echoed_without_its_sign_in(made):
+    c, db, _ = made
+    form = {
+        "kind": "reddit",
+        "url": "https://someone:hunter2@feeds.example/rss?key=TOKEN",
+        "section": "other",
+        "limit": "5",
+    }
+    got = c.post("/sources", data=form, headers=ORIGIN)
+    assert "hunter2" not in got.text and "TOKEN" not in got.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0

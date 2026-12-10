@@ -214,8 +214,10 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         limit: str = Form("5"),
     ):
         # never echo a password or a query string (where a private feed keeps its key) back
-        shown_url = url if kind != "rss" else sources.shown(url.strip())
-        cut = kind == "rss" and shown_url != url.strip()
+        # whatever kind is selected: anything shaped like an address is cut, a bare r/name is not
+        is_address = kind == "rss" or "://" in url or "@" in url
+        shown_url = sources.shown(url.strip()) if is_address else url
+        cut = is_address and shown_url != url.strip()
         form = {"kind": kind, "title": title, "url": shown_url, "section": section, "limit": limit}
         try:
             n = int(limit) if limit.strip().isdigit() else 0
