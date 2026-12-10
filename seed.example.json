@@ -3,9 +3,32 @@
   "kit": ["Widgetd 4", "Example Router 7", "Sample NAS OS 25"],
   "customer": ["Cloud Suite sign-in", "Example Device Manager"],
   "sources": [
-    {"kind": "rss", "title": "Example security news", "url": "https://security.example/feed.xml", "section": "security"},
-    {"kind": "rss", "title": "Example vendor blog", "url": "https://vendor.example/blog/atom.xml", "section": "microsoft", "enabled": true},
-    {"kind": "reddit", "title": "r/example", "url": "r/example", "section": "selfhosted", "limit": 5},
-    {"kind": "rss", "title": "Example retro site", "url": "https://retro.example/rss", "section": "retro", "enabled": false}
+    {
+      "kind": "rss",
+      "title": "Example security news",
+      "url": "https://security.example/feed.xml",
+      "section": "security"
+    },
+    {
+      "kind": "rss",
+      "title": "Example vendor blog",
+      "url": "https://vendor.example/blog/atom.xml",
+      "section": "microsoft",
+      "enabled": true
+    },
+    {
+      "kind": "reddit",
+      "title": "r/example",
+      "url": "r/example",
+      "section": "selfhosted",
+      "limit": 5
+    },
+    {
+      "kind": "rss",
+      "title": "Example retro site",
+      "url": "https://retro.example/rss",
+      "section": "retro",
+      "enabled": false
+    }
   ]
 }

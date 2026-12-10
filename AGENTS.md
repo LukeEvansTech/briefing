@@ -29,7 +29,7 @@ file holds what the code does not say.
   Anything else is dropped. Do not add a `| safe` filter anywhere.
 - **Links come from stored items only.** Every `href` in pages and mail is an item's stored
   `url` (http or https only, checked when parsed) or a page of this app.
-- **A failed model call is a failed batch.** An empty, cut-off or unparseable answer is never
+- **A failed model call is a failed batch.** An empty, cut-off or unparsable answer is never
   cached and never written; the items wait for the next run. A failed ranking leaves no
   half-built day.
 - **A day is built once.** Scheduled runs and the catch-up leave a built day alone; only
