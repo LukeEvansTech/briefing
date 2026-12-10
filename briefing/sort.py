@@ -107,11 +107,12 @@ def validate(answer: Any, ids: set[int], kit: list[str], customer: list[str]) ->
     return out
 
 
-def unsorted(db: DB, limit: int) -> list[Any]:
+def unsorted(db: DB, limit: int, after: int = 0) -> list[Any]:
     return db.all(
         "SELECT i.id, i.title, i.text, s.title AS source_title, s.section AS hint"
         " FROM items i JOIN sources s ON s.id = i.source_id"
-        " WHERE i.sorted_at IS NULL ORDER BY i.id LIMIT ?",
+        " WHERE i.sorted_at IS NULL AND i.id > ? ORDER BY i.id LIMIT ?",
+        after,
         limit,
     )
 
@@ -119,17 +120,23 @@ def unsorted(db: DB, limit: int) -> list[Any]:
 def run(db: DB, model: Any) -> tuple[int, int]:
     """Sort what is waiting; (items sorted, batches that failed)."""
     kit, customer = store.lines(db, "kit"), store.lines(db, "customer")
-    sorted_n = failed = 0
+    sorted_n = failed = after = 0
     for _ in range(MAX_BATCHES):
-        batch = unsorted(db, BATCH)
+        batch = unsorted(db, BATCH, after)
         if not batch:
             break
-        answer = models.ask(db, model, prompt(batch, kit, customer), ANSWER, EXTRA)
-        verdicts = validate(answer, {r["id"] for r in batch}, kit, customer)
+        after = batch[-1]["id"]  # a batch that fails waits for the next fetch, not the rest
+        ids = {r["id"] for r in batch}
+
+        def usable(answer: dict, ids: set[int] = ids) -> bool:
+            return bool(validate(answer, ids, kit, customer))
+
+        answer = models.ask(db, model, prompt(batch, kit, customer), ANSWER, EXTRA, usable)
+        verdicts = validate(answer, ids, kit, customer)
         if not verdicts:
             failed += 1
             log.warning("sorting: a batch of %d got no usable answer", len(batch))
-            break  # the same batch would be first again; try it on the next fetch
+            continue
         stamp = now()
         with db.tx() as c:
             for item_id, v in verdicts.items():
@@ -149,6 +156,5 @@ def run(db: DB, model: Any) -> tuple[int, int]:
         sorted_n += len(verdicts)
         if len(verdicts) < len(batch):
             failed += 1  # the rest are asked again next time
-            break
     store.add_spend(db, getattr(model.usage, "cost", 0.0))
     return sorted_n, failed

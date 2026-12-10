@@ -167,9 +167,12 @@ def rank(db: DB, model: Any, reps: list[dict]) -> dict[int, tuple[float, str]] |
     out: dict[int, tuple[float, str]] = {}
     for n in range(0, len(chosen), RANK_CHUNK):
         chunk = chosen[n : n + RANK_CHUNK]
-        got = scored(
-            models.ask(db, model, rank_prompt(db, chunk), ANSWER), {r["id"] for r in chunk}
-        )
+        ids = {r["id"] for r in chunk}
+
+        def usable(answer: dict, ids: set[int] = ids) -> bool:
+            return bool(scored(answer, ids))
+
+        got = scored(models.ask(db, model, rank_prompt(db, chunk), ANSWER, ok=usable), ids)
         if not got:
             return None
         out.update(got)
@@ -214,7 +217,9 @@ def summarise(
     length = "four or five sentences" if lead else "two or three sentences"
     data = {"title": item["title"], "source": item["source_title"], "text": text}
     prompt = SUMMARY.format(length=length, data=models.data_block(data))
-    answer = models.ask(db, model, prompt, SUMMARY_ANSWER)
+    answer = models.ask(
+        db, model, prompt, SUMMARY_ANSWER, ok=lambda a: bool(sentence(a.get("summary"), SUMMARY_MAX))
+    )
     said = sentence(answer.get("summary") if isinstance(answer, dict) else None, SUMMARY_MAX)
     return (said or None), source
 

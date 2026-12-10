@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 from fieldkit import llm_cache
 from fieldkit.db import DB
@@ -42,13 +42,21 @@ class _Watched:
         return out
 
 
-def ask(db: DB, model: Any, prompt: str, max_tokens: int, extra: dict | None = None) -> Any:
+def ask(
+    db: DB,
+    model: Any,
+    prompt: str,
+    max_tokens: int,
+    extra: dict | None = None,
+    ok: Callable[[dict], bool] | None = None,
+) -> Any:
     """One JSON answer through the answer cache, or None. A failed call, an empty or cut-off
-    answer and one with no JSON object are None and never stored, so they are asked again."""
+    answer, one with no JSON object and one ``ok`` refuses are None and never stored, so they
+    are asked again."""
     # shortcut: llm_cache.ask returns a cut-off answer without saying so (it only declines to
     # store it), so the finish reason is read here; drop this when fieldkit reports it.
     watched = _Watched(model)
-    answer = llm_cache.ask(db, watched, prompt, max_tokens=max_tokens, extra=extra)
+    answer = llm_cache.ask(db, watched, prompt, max_tokens=max_tokens, ok=ok, extra=extra)
     if watched.finish not in llm_cache.NORMAL_STOPS:
         return None
     return answer
