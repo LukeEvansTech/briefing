@@ -301,3 +301,12 @@ def test_plain_text_fields_keep_their_angle_brackets():
 </channel></rss>"""
     one, two = feeds.parse(rss, "https://r.example/feed")
     assert one.title == "Vector<int> & more" and two.title == "A bold claim"
+
+
+def test_atom_xhtml_blocks_keep_apart():
+    atom = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+<entry><title>X</title><link href="https://a.example/1"/><content type="xhtml">
+<div xmlns="http://www.w3.org/1999/xhtml"><p>Alpha</p><p>Beta <b>bold</b>ly</p><ul><li>One</li><li>Two</li></ul></div>
+</content></entry></feed>"""
+    (e,) = feeds.parse(atom, "https://a.example/feed")
+    assert e.text == "Alpha Beta boldly One Two"

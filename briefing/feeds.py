@@ -242,13 +242,28 @@ def _based(el: ET.Element, base: str) -> str:
         return base
 
 
+BLOCKS = {"p", "div", "br", "li", "ul", "ol", "blockquote", "pre", "tr", "td", "th", "table"}
+BLOCKS |= {f"h{n}" for n in range(1, 7)}
+
+
+def _words(el: ET.Element) -> str:
+    """An element's text with a space after each block, so ``<p>A</p><p>B</p>`` is not "AB"."""
+    parts = [el.text or ""]
+    for c in el:
+        parts.append(_words(c))
+        if _local(c.tag) in BLOCKS:
+            parts.append(" ")
+        parts.append(c.tail or "")
+    return "".join(parts)
+
+
 def _atom(entry: ET.Element, *names: str) -> tuple[str, bool]:
     """(text, whether it is HTML) of the first of ``names``: Atom's ``type`` says; xhtml is
     already elements, so its text is plain."""
     c = _child(entry, *names)
     if c is None:
         return "", False
-    return "".join(c.itertext()).strip(), c.get("type", "text").lower() == "html"
+    return squash(_words(c)), c.get("type", "text").lower() == "html"
 
 
 def _atom_link(entry: ET.Element, base: str) -> str:
