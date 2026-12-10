@@ -14,7 +14,7 @@ def stages(db, table, run_id):
     ]
 
 
-def test_sort_and_edition_commands_record_their_runs(settings):
+def test_sort_and_edition_commands_record_their_runs(settings, capsys):
     s = settings(BRIEFING_FAKE_LLM="1")
     db = open_db(s.common.db_path)
     sid = data.source(db)
@@ -25,6 +25,7 @@ def test_sort_and_edition_commands_record_their_runs(settings):
     assert stages(db, "fetch_run_sources", run["id"]) == [fetch.SORTING, fetch.LEFT]
 
     assert cli.main(["edition", "--no-mail"]) == 0
+    assert "already built" not in capsys.readouterr().out  # a new build says so
     run = db.one("SELECT * FROM edition_runs ORDER BY id DESC LIMIT 1")
     assert run["finished"] and run["status"] in ("success", "partial")
     assert stages(db, "edition_run_sources", run["id"]) == [
@@ -41,6 +42,7 @@ def test_sort_and_edition_commands_record_their_runs(settings):
     assert articles["count"] == 0 and articles["partial"]  # every page fell back to feed text
 
     assert cli.main(["edition", "--no-mail"]) == 0  # already built: still a run
+    assert "already built" in capsys.readouterr().out
     assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 2
     assert cli.main(["edition", "--dry-run"]) == 0
     assert db.one("SELECT COUNT(*) AS n FROM edition_runs")["n"] == 2

@@ -93,7 +93,7 @@ def test_edition_builds_once_and_falls_back_to_feed_text(settings, db):
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1")["n"] == 4
     calls = len(model.prompts)
     run_id, said = edition.run(db, s, mail=False, model=model, read=blocked)
-    assert run_id and said == "built"  # recorded as a run, built nothing
+    assert run_id and said == edition.ALREADY  # recorded as a run, built nothing
     assert len(model.prompts) == calls
     # a rebuild keeps the day and its items
     day = db.one("SELECT day FROM days")["day"]

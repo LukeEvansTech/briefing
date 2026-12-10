@@ -64,6 +64,9 @@ Reply with one JSON object and nothing else: {{"summary": "..."}}
 {data}"""
 
 
+ALREADY = "already built"  # what ``run`` says of a day built before, so built nothing
+
+
 def today(tz: str, at: dt.datetime | None = None) -> str:
     return (at or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo(tz)).date().isoformat()
 
@@ -333,7 +336,7 @@ def run(
             built = db.one("SELECT built_at FROM days WHERE day = ?", day)
             if built and not rebuild:
                 EDITION.finish(db, run_id, status="success", alerts=f"{day} already built")
-                return run_id, "built"
+                return run_id, ALREADY
             anchor = built["built_at"] if built else runs.now()
             model = model or models.writer(s)
             left = _sort(db, s, run_id, anchor, sort_model)
@@ -368,7 +371,7 @@ def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
 
     def job(t: str) -> bool | str:
         run_id, said = run(db, s, t)
-        return said if said == "built" else run_id > 0
+        return "built" if said == ALREADY else run_id > 0  # the page's notice for it
 
     return runs.begin(db, job, trigger, name=EDITION_LOCK)
 
