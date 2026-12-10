@@ -98,10 +98,18 @@ def search(db: DB, text: str, page: int) -> dict:
     return {"items": [letter._item(r) for r in rows], "pg": pg}  # pylint: disable=protected-access
 
 
+# a day row with no items is no edition (a build before any source existed left it)
+HAS_ITEMS = "EXISTS (SELECT 1 FROM items i WHERE i.day = d.day)"
+
+
 def days(db: DB, page: int) -> dict:
-    total = db.one("SELECT COUNT(*) AS n FROM days")["n"]
+    total = db.one(f"SELECT COUNT(*) AS n FROM days d WHERE {HAS_ITEMS}")["n"]  # nosec B608
     pg = pages.pager(page, PER_PAGE, total)
-    rows = db.all("SELECT * FROM days ORDER BY day DESC LIMIT ? OFFSET ?", PER_PAGE, pg.offset)
+    rows = db.all(
+        f"SELECT * FROM days d WHERE {HAS_ITEMS} ORDER BY day DESC LIMIT ? OFFSET ?",  # nosec B608
+        PER_PAGE,
+        pg.offset,
+    )
     return {"days": [{**dict(r), "counts": letter.counts(r)} for r in rows], "pg": pg}
 
 
