@@ -340,3 +340,39 @@ def test_a_malformed_address_shows_the_form_with_its_error(made):
     got = c.post("/sources", data=form, headers=ORIGIN)
     assert got.status_code == 200 and "starts with https://" in got.text
     assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_a_refused_address_is_echoed_without_its_query(made, monkeypatch):
+    from briefing import fetch
+    from briefing.feeds import FeedError
+
+    c, db, _ = made
+
+    def refuse(self, src):
+        raise FeedError("HTTP 500")
+
+    monkeypatch.setattr(fetch.Reader, "read", refuse)
+    form = {
+        "kind": "rss",
+        "url": "https://feeds.example/rss?key=TOKEN",
+        "section": "other",
+        "limit": "5",
+    }
+    got = c.post("/sources", data=form, headers=ORIGIN)
+    assert "TOKEN" not in got.text and "key=" not in got.text
+    assert 'value="https://feeds.example/rss"' in got.text
+    assert "the part after ? was taken out" in got.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
+
+
+def test_an_address_typed_under_reddit_is_echoed_without_its_sign_in(made):
+    c, db, _ = made
+    form = {
+        "kind": "reddit",
+        "url": "https://someone:hunter2@feeds.example/rss?key=TOKEN",
+        "section": "other",
+        "limit": "5",
+    }
+    got = c.post("/sources", data=form, headers=ORIGIN)
+    assert "hunter2" not in got.text and "TOKEN" not in got.text
+    assert db.one("SELECT COUNT(*) AS n FROM sources")["n"] == 0
