@@ -126,3 +126,13 @@ def test_a_bad_batch_does_not_block_the_next(db):
     done, failed = sort.run(db, data.Model(answer))
     assert (done, failed) == (3, 1)
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE sorted_at IS NULL")["n"] == sort.BATCH
+
+
+def test_prompt_narrows_customer_and_urgent(db):
+    sid = data.source(db)
+    data.items(db, sid, data.entries(1))
+    model = data.Model(json.dumps({"items": []}))
+    sort.run(db, model)
+    prompt = " ".join(model.prompts[0].split())
+    assert "Never for an individual routine CVE" in prompt
+    assert "the item itself states that the flaw is exploited in the wild" in prompt

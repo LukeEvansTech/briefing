@@ -41,11 +41,14 @@ For every item return:
 - story: a short lower-case key naming the event, two to eight words, no punctuation, so that
   two reports of the same event get the same key (e.g. "openssl 3 5 critical flaw")
 - kit: the exact kit entry the item concerns, copied from the kit list, or null
-- customer: the exact customer technology, copied from the customer list, when the item is a
-  change an architect must act on or tell someone about (a retirement, a changed default, a
-  breaking change, a new security control, a licensing change), or null
-- urgent: true only when the item names a kit entry AND reports active exploitation or a flaw
-  the vendor rates critical; otherwise false
+- customer: the exact customer technology, copied from the customer list, only when the item
+  is a change someone must plan for or tell a customer about: a retirement or deprecation with
+  a date, a changed default, a breaking change, a new or changed security control, a licensing
+  or pricing change, or a flaw in that technology that is being widely exploited. Never for an
+  individual routine CVE, security update or bug-fix entry (a vendor's update feed lists many:
+  those are null). Otherwise null
+- urgent: true only when the item names a kit entry AND the item itself states that the flaw
+  is exploited in the wild or that the vendor rates it critical; otherwise false
 
 Reply with one JSON object and nothing else:
 {{"items": [{{"id": 1, "section": "security", "story": "...", "kit": null, "customer": null, "urgent": false}}]}}
