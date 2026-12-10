@@ -723,3 +723,11 @@ def test_a_run_with_nothing_to_build_is_not_a_delivered_edition(settings, db):
     s = settings()
     edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
     assert edition.EDITION.last_success(db, edition.DELIVERED) == 0.0
+
+
+def test_a_mailed_day_stays_built_after_its_items_are_deleted(db):
+    db.run(
+        "INSERT INTO days (day, built_at, mail_state)"
+        " VALUES ('2026-12-10', '2026-12-10 06:15:00', 'sent')"
+    )
+    assert edition.built(db, "2026-12-10")

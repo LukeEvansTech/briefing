@@ -72,12 +72,13 @@ NOTHING_TO_BUILD = "nothing to build"  # no candidate at all: no day is written,
 
 
 def built(db: DB, day: str) -> bool:
-    """Whether a day has an edition: a row with items. A row with none (left by a build before
-    any source existed) is unbuilt, so a later run the same day builds it."""
+    """Whether a day has an edition: a row with items, or one whose mail went out (its sources
+    may have been deleted since). A row with neither (left by a build before any source existed)
+    is unbuilt, so a later run the same day builds it."""
     return (
         db.one(
-            "SELECT 1 FROM days d WHERE d.day = ?"
-            " AND EXISTS (SELECT 1 FROM items i WHERE i.day = d.day)",
+            "SELECT 1 FROM days d WHERE d.day = ? AND (d.mail_state = 'sent'"
+            " OR EXISTS (SELECT 1 FROM items i WHERE i.day = d.day))",
             day,
         )
         is not None
