@@ -66,6 +66,12 @@ def back_to(text: str, default: str = "/") -> str:
     return text if LOCAL.fullmatch(text or "") else default
 
 
+CUT = (
+    " The address below is cut to its host and path: the part after ? was taken out (and any"
+    " sign-in), so type it in full again."
+)
+
+
 def page_number(request: Request) -> int:
     text = request.query_params.get("page", "1")
     if not (text.isascii() and text.isdigit() and 0 < len(text) < 10 and int(text) > 0):
@@ -207,7 +213,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         section: str = Form("other"),
         limit: str = Form("5"),
     ):
-        shown_url = "" if sources.signed_in(url) else url  # never echo a password back
+        # never echo a password or a query string (where a private feed keeps its key) back
+        shown_url = url if kind != "rss" else sources.shown(url.strip())
+        cut = kind == "rss" and shown_url != url.strip()
         form = {"kind": kind, "title": title, "url": shown_url, "section": section, "limit": limit}
         try:
             n = int(limit) if limit.strip().isdigit() else 0
@@ -221,7 +229,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
                 query={},
                 reddit_on=reddit_ok(),
                 form=form,
-                error=str(e),
+                error=str(e) + (CUT if cut else ""),
             )
         return redirect("/sources", "added")
 
