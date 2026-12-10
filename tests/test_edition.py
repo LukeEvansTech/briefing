@@ -525,3 +525,15 @@ def test_a_day_whose_lead_was_deleted_leads_with_its_best_pick(settings, db):
     assert page["lead"]["id"] == more[0]
     shown = [i["id"] for _, _, members in page["sections"] for i in members]
     assert more[0] not in shown and more[1] in shown
+
+
+def test_a_failed_build_still_counts_what_the_writer_spent(settings, db):
+    s = settings()
+    sorted_items(db)
+    model = data.Model("")
+    model.usage.cost = 2.0
+    try:
+        edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    except RuntimeError:
+        pass
+    assert db.get("model_spend", 0.0) == 2.0

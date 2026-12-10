@@ -352,11 +352,13 @@ def run(
                 return run_id, ALREADY
             anchor = built["built_at"] if built else runs.now()
             model = model or models.writer(s)
-            left = _sort(db, s, run_id, anchor, sort_model)
-            said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
-            if said == "built":
-                said = _mail(db, s, run_id, day, mail)
-            store.add_spend(db, getattr(model.usage, "cost", 0.0))
+            try:
+                left = _sort(db, s, run_id, anchor, sort_model)
+                said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
+                if said == "built":
+                    said = _mail(db, s, run_id, day, mail)
+            finally:  # what the writer spent counts whether or not the build worked
+                store.add_spend(db, getattr(model.usage, "cost", 0.0))
             EDITION.finish(db, run_id, alerts=said)
             return run_id, said
         except Exception as e:
