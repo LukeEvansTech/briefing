@@ -179,3 +179,10 @@ def test_article_text_prefers_the_article():
         b"<script>x()</script><p>Two.</p></article></html>"
     )
     assert feeds.article_text(page) == "Head\n\nOne.\n\nTwo."
+
+
+def test_feed_size_cap():
+    big = b"x" * (feeds.FEED_MAX + 1)
+    with pytest.raises(FeedError, match="size limit"):
+        feeds.fetch("https://news.example/feed", opener=lambda _r, _t: data.Resp(big))
+    assert feeds.FEED_MAX >= 12_000_000 > feeds.PAGE_MAX

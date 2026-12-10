@@ -24,7 +24,7 @@ from fieldkit.runs import FORMAT
 
 TEXT_MAX = 4000
 TITLE_MAX = 500
-FEED_MAX = 5_000_000  # bytes; a feed is a few hundred kilobytes
+FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds reach 8 MB
 PAGE_MAX = 2_000_000
 ARTICLE_MAX = 12_000  # characters of an article given to the model
 SKIP = {
