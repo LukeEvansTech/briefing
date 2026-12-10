@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
         return 0 if row["status"] == "success" else 1
     if args.cmd == "edition":
         if args.dry_run:
-            print("\n".join(edition.dry_run(db, s, args.day)))
+            print("\n".join(edition.dry_run(db, s, args.day, rebuild=args.rebuild)))
             return 0
         run_id, said = edition.run(db, s, "manual", args.day, args.rebuild, not args.no_mail)
         print(

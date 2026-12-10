@@ -588,3 +588,12 @@ def test_the_summary_prompt_carries_the_profile(db):
     model = data.Model(json.dumps({"summary": "Fine."}))
     edition.summarise(db, model, item, False, lambda _u: "")
     assert "Looks after a fleet of Widgetd routers." in model.prompts[0]
+
+
+def test_a_rebuild_preview_ranks_the_days_items(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    day = db.one("SELECT day FROM days")["day"]
+    assert edition.dry_run(db, s, day, model=data.Model(answer)) == [f"{day}: nothing to rank"]
+    assert len(edition.dry_run(db, s, day, rebuild=True, model=data.Model(answer))) == 2

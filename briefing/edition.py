@@ -563,10 +563,15 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         )
 
 
-def dry_run(db: DB, s: Settings, day: str | None = None, model: Any = None) -> list[str]:
-    """What an edition would pick now, without writing anything or fetching articles."""
+def dry_run(
+    db: DB, s: Settings, day: str | None = None, model: Any = None, rebuild: bool = False
+) -> list[str]:
+    """What an edition (or a rebuild of ``day``) would pick now, without writing anything or
+    fetching articles; a rebuild looks at the same items the real one would."""
     day = day or today(s.common.timezone)
-    reps = collapse(candidates(db, runs.now(), day, False))
+    built = db.one("SELECT built_at FROM days WHERE day = ?", day) if rebuild else None
+    anchor = built["built_at"] if built else runs.now()
+    reps = collapse(candidates(db, anchor, day, rebuild))
     if not reps:
         return [f"{day}: nothing to rank"]
     found = rank(db, model or models.writer(s), reps, store_answers=False)
