@@ -227,10 +227,15 @@ def sort_stage(
     """Sort what is waiting, newest first, as the run's ``sorting`` row, then a ``left
     unsorted`` row with how many still wait. Returns that number."""
     began = time.monotonic()
+    asked = min(sort.waiting(db, window), limit)
     done, failed = sort.run(db, model, limit, window)
-    error = "the model gave no usable answer" if failed and not done else None
+    missed = max(asked - done, 0) if failed else 0
     took = time.monotonic() - began
-    ledger.source(db, run_id, SORTING, None if error else done, error, took, bool(failed))
+    if failed and not done:
+        error: str | None = "the model gave no usable answer"
+    else:  # an error text, not just the partial flag: the ledger reads only the error
+        error = f"{missed} items not sorted" if failed else None
+    ledger.source(db, run_id, SORTING, None if failed and not done else done, error, took, bool(failed))
     left = sort.waiting(db, window)
     ledger.source(db, run_id, LEFT, left, None, 0.0, left > 0)
     return left

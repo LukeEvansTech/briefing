@@ -122,3 +122,21 @@ def test_a_sort_only_run_is_not_a_fetch(settings):
             db.one("SELECT started FROM fetch_runs WHERE id = ?", run_id)["started"]
         ).timestamp()
     )
+
+
+def test_a_sort_that_leaves_items_out_is_partial(settings):
+    s = settings()
+    db = open_db(s.common.db_path)
+    ids = data.items(db, data.source(db), data.entries(3))
+    import json as _json
+
+    model = data.Model(_json.dumps({"items": [{"id": ids[0], "section": "ai"}]}))
+    run_id = fetch.sort_only(db, s, model)
+    row = db.one("SELECT status FROM fetch_runs WHERE id = ?", run_id)
+    assert row["status"] == "partial"
+    sorting = db.one(
+        "SELECT count, error FROM fetch_run_sources WHERE run_id = ? AND name = ?",
+        run_id,
+        fetch.SORTING,
+    )
+    assert sorting["count"] == 1 and sorting["error"] == "2 items not sorted"

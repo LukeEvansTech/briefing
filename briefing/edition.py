@@ -470,7 +470,10 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
             EDITION.source(db, run_id, "ranked", None, "the model gave no usable answer")
             raise RuntimeError("ranking failed")
         ranks, lead = found
-        EDITION.source(db, run_id, "ranked", len(ranks), None, time.monotonic() - began)
+        omitted = min(len(reps), MAX_CANDIDATES) - len(ranks)  # past the cap is by design
+        error = f"{omitted} stories not ranked: the model left them out" if omitted > 0 else None
+        took = time.monotonic() - began
+        EDITION.source(db, run_id, "ranked", len(ranks), error, took, omitted > 0)
         leaders = [r for r in reps if lead[r["id"]] == r["id"]]
         picks = choose(leaders, ranks, s.picks, s.per_section)
         began = time.monotonic()
@@ -479,8 +482,11 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
             summaries[item_id] = summarise(db, model, by_id[item_id], n == 0, read)
         read_n = sum(1 for _, f in summaries.values() if f == "article")
         took = time.monotonic() - began
-        # partial: some picks were summarised from their feed text because the page was not read
-        EDITION.source(db, run_id, "articles", read_n, None, took, read_n < len(summaries))
+        # partial flag only: a page not read (paywall, block) is routine; a summary the model
+        # failed is a fault, so it gets an error text, which the ledger reads as partial
+        failed_n = sum(1 for _, f in summaries.values() if f == FALLBACK)
+        error = f"{failed_n} summaries from feed text: the model gave none" if failed_n else None
+        EDITION.source(db, run_id, "articles", read_n, error, took, read_n < len(summaries))
         kept = {
             r["story"] or f"#{r['id']}"
             for r in reps

@@ -405,6 +405,8 @@ def test_unranked_candidates_wait_for_the_next_edition(settings, db):
     cached = db.all("SELECT answer FROM llm_cache")
     assert not any('"ranked"' in r["answer"] for r in cached)  # a partial answer is not kept
     assert json.loads(db.one("SELECT counts FROM days")["counts"])["items"] == 1
+    ranked = db.one("SELECT error FROM edition_run_sources WHERE name = 'ranked'")
+    assert ranked["error"] == "3 stories not ranked: the model left them out"
 
 
 def test_stories_past_the_cap_wait_for_the_next_edition(settings, db):
@@ -597,3 +599,14 @@ def test_a_rebuild_preview_ranks_the_days_items(settings, db):
     day = db.one("SELECT day FROM days")["day"]
     assert edition.dry_run(db, s, day, model=data.Model(answer)) == [f"{day}: nothing to rank"]
     assert len(edition.dry_run(db, s, day, rebuild=True, model=data.Model(answer))) == 2
+
+
+def test_summaries_the_model_failed_make_the_run_partial(settings, db):
+    s = settings()
+    sorted_items(db, 2)
+    run_id, _ = edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
+    row = db.one(
+        "SELECT error FROM edition_run_sources WHERE run_id = ? AND name = 'articles'", run_id
+    )
+    assert row["error"] == "2 summaries from feed text: the model gave none"
+    assert db.one("SELECT status FROM edition_runs WHERE id = ?", run_id)["status"] == "partial"
