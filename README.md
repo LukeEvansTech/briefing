@@ -12,7 +12,7 @@ items up and down.
   items) and one read stores at most 60 new items; the Sources page notes when a cap was hit.
   Then the sort model gives each new item a section, a story key, the kit entry or customer
   technology it concerns and whether it is urgent.
-- **Edition** (daily): takes what was fetched since the last edition (at most 36 hours),
+- **Edition** (daily): takes every sorted item of the last 36 hours not yet in an edition,
   folds reports of one story together, ranks them against the owner's profile and past votes
   with the write model, picks up to 25 (at most 5 a section; Collecting and Retro gaming only
   at a score of 80 or more), summarises each from its article (or the feed text when the page

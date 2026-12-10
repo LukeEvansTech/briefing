@@ -180,3 +180,20 @@ def test_mail_sends_and_records(settings, db):
     said = letter.deliver(db, s, day, send=lambda *a: sent.append(a) or "sent")
     assert said == "sent" and sent[0][4] == "Briefing: Story number 0"
     assert db.one("SELECT mailed_at FROM days")["mailed_at"]
+
+
+def test_item_sorted_after_an_edition_goes_in_the_next(settings, db):
+    s = settings()
+    sorted_items(db, 1)
+    edition.run(db, s, day="2026-01-01", mail=False, model=data.Model(answer), read=lambda _u: "")
+    # fetched before that edition was built, sorted after it
+    sid = db.one("SELECT id FROM sources")["id"]
+    late = data.items(db, sid, data.entries(1, prefix="Late"))[-1]
+    db.run("UPDATE days SET built_at = datetime('now', '-1 hour')")
+    db.run(
+        "UPDATE items SET fetched = datetime('now', '-62 minutes'), sorted_at = datetime('now'),"
+        " section = 'ai' WHERE id = ?",
+        late,
+    )
+    edition.run(db, s, day="2026-01-02", mail=False, model=data.Model(answer), read=lambda _u: "")
+    assert db.one("SELECT day FROM items WHERE id = ?", late)["day"] == "2026-01-02"

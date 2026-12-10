@@ -74,21 +74,15 @@ def sentence(value: Any, cap: int) -> str:
     return "" if URLISH.search(text) else text[:cap]
 
 
-def window(db: DB, anchor: str) -> str:
-    """Where this edition's candidates start: the previous edition, at most 36 hours back."""
-    floor = (runs.parse(anchor) - dt.timedelta(hours=WINDOW_H)).strftime(runs.FORMAT)
-    prev = db.one("SELECT MAX(built_at) AS at FROM days WHERE built_at < ?", anchor)
-    return max(floor, prev["at"]) if prev and prev["at"] else floor
-
-
 def candidates(db: DB, anchor: str, day: str, rebuild: bool) -> list[dict]:
-    """Sorted items fetched in the window and in no other edition."""
+    """Sorted items fetched in the 36 hours before ``anchor`` and in no edition yet. Not "since
+    the last edition": an item fetched before it but sorted after it still has no day."""
     rows = db.all(
         "SELECT i.*, s.title AS source_title, s.score AS source_score FROM items i"
         " JOIN sources s ON s.id = i.source_id"
         " WHERE i.sorted_at IS NOT NULL AND i.fetched > ? AND i.fetched <= ?"
         " AND (i.day IS NULL OR (? AND i.day = ?)) ORDER BY i.id",
-        window(db, anchor),
+        (runs.parse(anchor) - dt.timedelta(hours=WINDOW_H)).strftime(runs.FORMAT),
         anchor,
         int(rebuild),
         day,
