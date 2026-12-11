@@ -25,12 +25,14 @@ def test_choose_caps_and_bars():
         rep(10, "security"),
     ]
     ranks = {i: (90.0 - i, "") for i in range(1, 8)}
-    ranks.update({8: (79.0, ""), 9: (80.0, ""), 10: (10.0, "")})
+    ranks.update({8: (45.0, ""), 9: (80.0, ""), 10: (10.0, "")})
     got = edition.choose(reps, ranks, picks=25, per_section=5)
     assert got[:5] == [1, 2, 3, 4, 5]
     assert 6 not in got and 7 not in got  # five a section
-    assert 8 not in got and 9 in got  # retro and collecting need 80
-    assert edition.choose(reps, ranks, picks=3, per_section=5) == [1, 2, 3]
+    assert got[-1] == 10  # best first, whatever the order they were taken in
+    # every section's best comes before a third story of the strongest section; a story
+    # under the bar (10) has no reserved place
+    assert edition.choose(reps, ranks, picks=4, per_section=5) == [1, 2, 9, 8]
 
 
 def test_scored_drops_links_and_unknown_ids():
@@ -225,6 +227,24 @@ def test_mail_order_and_links(settings, db):
     assert links <= stored | {f"https://briefing.example.test/days/{day}"}
 
 
+def test_mail_is_short_one_sentence_a_story_and_a_capped_kit_block(settings, db):
+    s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
+    save_text(db, "kit", "Widgetd 4", 1)
+    ids = sorted_items(db, 12)
+    db.run("UPDATE items SET kit = 'Product ' || id")
+    db.run("UPDATE items SET kit = 'Widgetd 4' WHERE id IN (?, ?)", ids[-1], ids[-2])
+    model = data.Model(
+        lambda p: ranker(p) if p.startswith("TASK: rank") else json.dumps({"summary": "One. Two."})
+    )
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    page = letter.content(db, db.one("SELECT day FROM days")["day"])
+    assert len(page["kit"]) == letter.KIT_MAX < len(ids) - 1
+    assert len({i["kit"] for i in page["kit"]}) == letter.KIT_MAX  # one entry a product
+    _subject, html, _text = letter.render(s, page)
+    assert html.count("One. Two.") == 1  # the lead alone keeps its whole summary
+    assert html.count(">One.<") >= 1
+
+
 def test_mail_sends_and_records(settings, db):
     s = settings(
         BRIEFING_SMTP_HOST="mail.example.test",
@@ -401,9 +421,10 @@ def test_customer_overflow_still_shows_elsewhere(settings, db):
     extra = extra[-(letter.CUSTOMERS_MAX + 2) :]
     for n, i in enumerate(extra):
         db.run(
-            "UPDATE items SET day = ?, story = ?, customer = 'Cloud Suite', kit = 'Widgetd 4',"
+            "UPDATE items SET day = ?, story = ?, customer = 'Cloud Suite', kit = ?,"
             " published = ? WHERE id = ?",
             day,
+            f"Widgetd {n}",
             f"cust {n}",
             f"2026-12-0{n % 9 + 1} 0{n % 9}:00:00",
             i,

@@ -22,6 +22,7 @@ from .config import LABELS, SLUGS, Settings
 IDENTITY = "briefing"  # the row in fieldkit's identities.json; one place to change it
 NOTHING = "nothing to send: no new items"
 CUSTOMERS_MAX = 8
+KIT_MAX = 6
 ENV = Environment(
     loader=FileSystemLoader([Path(__file__).parent / "templates", design.PATH]),
     autoescape=select_autoescape(["html"]),
@@ -46,6 +47,7 @@ def _item(r: Any) -> dict:
     d["when"] = d["published"] or d["fetched"]
     d["section_label"] = LABELS.get(d["section"] or "other", LABELS["other"])
     d["line"] = d["summary"] or d["why"] or first_sentence(d["text"])
+    d["short"] = first_sentence(d["line"])  # the mail gives every story but the lead one sentence
     return d
 
 
@@ -63,12 +65,14 @@ def content(db: DB, day: str) -> dict:
         lead["lead"] = 1
     seen: set[str] = set()  # one item per story on the whole page, in the first group it fits
 
-    def once(rows: list[dict], cap: int | None = None) -> list[dict]:
+    def once(rows: list[dict], cap: int | None = None, per: str = "") -> list[dict]:
         out: list[dict] = []
         for r in rows:
             if cap is not None and len(out) >= cap:
                 break  # what does not fit here stays free for a later group
             key = r["story"] or f"#{r['id']}"
+            if per and any(o[per] == r[per] for o in out):
+                continue  # one entry a product: three releases of it are one line too many
             if key not in seen:
                 seen.add(key)
                 out.append(r)
@@ -109,7 +113,9 @@ def content(db: DB, day: str) -> dict:
             ),
             "kit",
             urgent=True,
-        )
+        ),
+        KIT_MAX,
+        "kit",
     )
     order = {slug: n for n, slug in enumerate(SLUGS)}
     sections = []

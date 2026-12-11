@@ -9,8 +9,8 @@
     {% if i.also %}<div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">Also reported by
       {%- for o in i.also %} <a href="{{ o.url }}" class="fk-muted" style="color:{{ d.light.muted }}">{{ o.source_title }}</a>{{ "," if not loop.last }}{% endfor %}</div>{% endif %}
     {% if tag %}<div class="fk-bad" style="font-size:13px;font-weight:600;color:{{ d.light.bad }}">{{ tag }}</div>{% endif %}
-    {% if i.line %}<div class="fk-ink" style="font-size:15px;margin-top:6px;color:{{ d.light.ink }}">{{ i.line }}</div>{% endif %}
-    {% if i.summary and i.why %}<div class="fk-muted" style="font-size:13px;margin-top:6px;color:{{ d.light.muted }}">{{ i.why }}</div>{% endif %}
+    {% if i.line %}<div class="fk-ink" style="font-size:15px;margin-top:6px;color:{{ d.light.ink }}">{{ i.line if big else i.short }}</div>{% endif %}
+    {% if big and i.summary and i.why %}<div class="fk-muted" style="font-size:13px;margin-top:6px;color:{{ d.light.muted }}">{{ i.why }}</div>{% endif %}
   </td>
 </tr>
 {%- endmacro -%}

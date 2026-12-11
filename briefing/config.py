@@ -22,8 +22,10 @@ SECTIONS = [
 ]
 SLUGS = [s for s, _ in SECTIONS]
 LABELS = dict(SECTIONS)
-# Sections that make the picks only with a high score.
-HIGH_BAR = {"collecting": 80, "retro": 80}
+# Every section with a story scored at least FLOOR_BAR gets its best FLOOR stories among the
+# picks before the rest fill by score, so the day is never only work news.
+FLOOR = 2
+FLOOR_BAR = 40
 
 
 MAX_AGE_DAYS = 3  # an entry published longer ago than this is never stored
