@@ -363,8 +363,10 @@ def summarise(
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.info("article %s not read: %s", item["id"], type(e).__name__)
         text = ""
-    # in the mail the lead's picture is full width and the others are thumbnails
-    image = mail.thumb(getattr(text, "image", b"") or b"", 640 if lead else 200) or b""
+    try:  # in the mail the lead's picture is full width and the others are thumbnails
+        image = mail.thumb(getattr(text, "image", b"") or b"", 640 if lead else 200) or b""
+    except Exception:  # pylint: disable=broad-exception-caught
+        image = b""  # a picture is optional: one that will not decode never stops the edition
     source = "article" if len(text) >= ARTICLE_MIN else "feed"
     if source == "feed":
         text = item["text"]

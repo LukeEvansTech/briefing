@@ -309,6 +309,13 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db,
     html, photos = sent[0][5], sent[0][7]
     assert len(photos.parts) == 3 and html.count('<img src="cid:') == 3
     assert '<img src="http' not in html  # nothing for a mail client to fetch
+
+    def broken(_raw, _side):
+        raise SyntaxError("not a picture after all")
+
+    monkeypatch.setattr(edition.mail, "thumb", broken)
+    edition.run(db, s, mail=False, model=model, read=read, day=day, rebuild=True)
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1 AND image IS NULL")["n"] == 3
     db.run("UPDATE items SET image = x'00' WHERE id = (SELECT MIN(id) FROM items)")
     db.run("UPDATE items SET day = '2020-01-01' WHERE id = (SELECT MIN(id) FROM items)")
     edition.run(db, s, mail=False, model=model, read=lambda _u: "", day=day, rebuild=True)
