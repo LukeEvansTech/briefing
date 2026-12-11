@@ -351,9 +351,7 @@ def trimmed(text: str, cap: int = FALLBACK_MAX) -> str:
     return cut[: cut.rfind(" ")].rstrip(",;:") + "…" if " " in cut else cut[: cap - 1] + "…"
 
 
-def summarise(
-    db: DB, model: Any, item: dict, lead: bool, read: PageReader
-) -> tuple[str, str, str]:
+def summarise(db: DB, model: Any, item: dict, lead: bool, read: PageReader) -> tuple[str, str, str]:
     """(summary, where its text came from: ``article``, ``feed`` or ``FALLBACK``, the page's
     picture or ''). The summary is never empty:
     a summary the model fails twice is the feed's own text, trimmed, so one failure never stops
