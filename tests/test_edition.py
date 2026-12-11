@@ -253,7 +253,8 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
     <meta content="http://news.example/plain.jpg" property='og:image'>
     <meta content="https://news.example/img/a&amp;b.jpg" property='og:image:secure_url'></head>"""
     assert feeds.page_image(page) == "https://news.example/img/a&b.jpg"
-    assert feeds.page_image(page.replace(b"og:image:secure_url", b"x")) == "https://cdn.example/t.png"
+    no_secure = page.replace(b"og:image:secure_url", b"x")
+    assert feeds.page_image(no_secure) == "https://cdn.example/t.png"
     assert feeds.page_image(b'<meta property="og:image" content="/relative.jpg">') == ""
     assert feeds.page_image(b'<meta property="og:image" content="javascript:alert(1)">') == ""
     s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
