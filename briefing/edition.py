@@ -22,7 +22,7 @@ from fieldkit.db import DB
 
 from . import db as store
 from . import feeds, fetch, letter, models, sort
-from .config import FLOOR, FLOOR_BAR, SECTIONS, SLUGS, Settings
+from .config import FLOOR, FLOOR_BAR, SECTIONS, Settings
 from .db import EDITION, EDITION_LOCK
 
 log = logging.getLogger(__name__)
@@ -640,5 +640,3 @@ def dry_run(
         f"{ranks[i][0]:5.1f}  {by_id[i]['section']:<10}  {by_id[i]['title']}"
         for i in choose(leaders, ranks, s.picks, s.per_section)
     ]
-
-
