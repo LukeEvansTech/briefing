@@ -1,6 +1,7 @@
 """Story collapse, picks, article fallback, idempotence and the mail."""
 
 import json
+from email.message import Message
 
 from briefing import edition, feeds, letter
 from briefing.db import save_text
@@ -252,11 +253,38 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
     page = b"""<head><meta name="twitter:image" content="https://cdn.example/t.png">
     <meta content="http://news.example/plain.jpg" property='og:image'>
     <meta content="https://news.example/img/a&amp;b.jpg" property='og:image:secure_url'></head>"""
-    assert feeds.page_image(page) == "https://news.example/img/a&b.jpg"
-    no_secure = page.replace(b"og:image:secure_url", b"x")
-    assert feeds.page_image(no_secure) == "https://cdn.example/t.png"
-    assert feeds.page_image(b'<meta property="og:image" content="/relative.jpg">') == ""
-    assert feeds.page_image(b'<meta property="og:image" content="javascript:alert(1)">') == ""
+    assert feeds.page_images(page) == [
+        "https://news.example/img/a&b.jpg",
+        "https://cdn.example/t.png",
+    ]
+    assert feeds.page_images(b"<meta property=og:image content=https://x.example/u.jpg>") == [
+        "https://x.example/u.jpg"
+    ]
+    assert feeds.page_images(b'<meta property="og:image" content="/relative.jpg">') == []
+    assert feeds.page_images(b'<meta property="og:image" content="javascript:alert(1)">') == []
+
+    class Answer:
+        def __init__(self, url, kind):
+            self.url, self.headers = url, Message()
+            self.headers["Content-Type"] = kind
+
+        def geturl(self):
+            return self.url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    def opener(link, timeout):  # the guarded fetch refuses a private address with ValueError
+        if "inside" in link:
+            raise ValueError("not a public address")
+        return Answer(link, "text/html" if "page" in link else "image/jpeg")
+
+    links = ["https://inside.example/a.jpg", "https://x.example/page", "https://x.example/b.jpg"]
+    assert feeds.public_image(links, opener) == "https://x.example/b.jpg"
+    assert feeds.public_image(links[:2], opener) == ""
     s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
     sorted_items(db, 3)
 

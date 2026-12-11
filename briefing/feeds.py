@@ -424,26 +424,48 @@ def fetch(
     return Fetched(body, got_etag or etag, got_mod or modified, final or url)
 
 
-META = re.compile(r"<meta\b[^>]{0,2000}>", re.I)
-ATTR = re.compile(r"""([a-z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
 IMAGE_MAX = 1000
 
 
-def page_image(body: bytes) -> str:
-    """The picture a page names for itself: its first ``og:image`` that is an absolute https
-    link, else its first such ``twitter:image``, or ''. Only the address is kept: the mail
-    shows it, nothing fetches it here."""
+class _Meta(HTMLParser):
+    """The pictures a page names for itself, og:image before twitter:image."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: dict[str, list[str]] = {"og": [], "twitter": []}
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag != "meta":
+            return
+        a = dict(attrs)
+        name = (a.get("property") or a.get("name") or "").lower()
+        if name in ("og:image", "og:image:secure_url", "twitter:image"):
+            self.found[name.split(":")[0]].append(a.get("content") or "")
+
+
+def page_images(body: bytes) -> list[str]:
+    """The absolute https pictures a page names for itself, in the order to try them."""
     # shortcut: a relative address is dropped, since the page's address after redirects is
     # not known here; resolve it once fieldkit's fetch returns the final address
-    found: dict[str, list[str]] = {}
-    for tag in META.findall(body[:200_000].decode("utf-8", "replace")):
-        attrs = {m[0].lower(): html.unescape(m[1] or m[2]) for m in ATTR.findall(tag)}
-        name = (attrs.get("property") or attrs.get("name") or "").lower()
-        if name in ("og:image", "og:image:secure_url", "twitter:image"):
-            found.setdefault(name.split(":")[0], []).append(attrs.get("content", ""))
-    for link in map(web_link, found.get("og", []) + found.get("twitter", [])):
-        if link.startswith("https://") and len(link) <= IMAGE_MAX:
-            return link
+    p = _Meta()
+    p.feed(body[:200_000].decode("utf-8", "replace"))
+    links = map(web_link, p.found["og"] + p.found["twitter"])
+    return [u for u in links if u.startswith("https://") and len(u) <= IMAGE_MAX]
+
+
+def public_image(links: list[str], opener: Any = net.open_public) -> str:
+    """The first of ``links`` that answers as an image through the public-address fetch, as
+    the address it was finally served from, or ''. The mail client loads it later, so a page
+    must not be able to name a service inside the network: the check is made now, on the
+    address and every redirect. (A name that changes its address afterwards is not caught.)"""
+    for link in links[:3]:
+        try:
+            with opener(link, timeout=15) as r:
+                final, kind = web_link(r.geturl()), r.headers.get_content_type()
+        except (OSError, ValueError, urllib.error.URLError):
+            continue
+        if final.startswith("https://") and len(final) <= IMAGE_MAX and kind.startswith("image/"):
+            return final
     return ""
 
 
@@ -467,5 +489,5 @@ def read_page(url: str) -> Page:
     except (OSError, urllib.error.URLError) as e:
         raise FeedError(f"could not connect ({type(e).__name__})") from None
     page = Page(article_text(body))
-    page.image = page_image(body)
+    page.image = public_image(page_images(body))
     return page
