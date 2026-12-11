@@ -147,14 +147,21 @@ def content(db: DB, day: str) -> dict:
     }
 
 
-def render(s: Settings, page: dict) -> tuple[str, str, str]:
-    """(subject, html, text) of the day's mail."""
+def render(s: Settings, page: dict, photos: mail.Photos | None = None) -> tuple[str, str, str]:
+    """(subject, html, text) of the day's mail; its pictures are added to ``photos``."""
+    photos = photos or mail.Photos("briefing")
+    shown = [page["lead"]] if page["lead"] else []
+    for i in (
+        shown + page["customers"] + page["kit"] + [m for _, _, ms in page["sections"] for m in ms]
+    ):
+        photos.add(str(i["id"]), i.get("image"))
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
     when = dt.date.fromisoformat(page["day"])
     ctx = {
         **page,
         "d": design.mail(IDENTITY),
+        "photos": photos,
         "subject": subject,
         "date": f"{when:%a} {when.day} {when:%b %Y}",
         "day_link": s.common.link(f"/days/{page['day']}"),
@@ -194,9 +201,18 @@ def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
         state = "off"
     else:
         c = s.common
-        subject, html, text = render(s, page)
+        photos = mail.Photos("briefing")
+        subject, html, text = render(s, page, photos)
         state = send(
-            c.smtp_host, c.smtp_port, c.mail_from, c.mail_to, subject, html, text, None, "Briefing"
+            c.smtp_host,
+            c.smtp_port,
+            c.mail_from,
+            c.mail_to,
+            subject,
+            html,
+            text,
+            photos,
+            "Briefing",
         )
     db.run(
         "UPDATE days SET mail_state = ?,"

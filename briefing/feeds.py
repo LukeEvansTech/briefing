@@ -424,7 +424,7 @@ def fetch(
     return Fetched(body, got_etag or etag, got_mod or modified, final or url)
 
 
-IMAGE_MAX = 1000
+IMAGE_MAX = 1000  # characters of a picture's address
 
 
 class _Meta(HTMLParser):
@@ -453,26 +453,27 @@ def page_images(body: bytes) -> list[str]:
     return [u for u in links if u.startswith("https://") and len(u) <= IMAGE_MAX]
 
 
-def public_image(links: list[str], opener: Any = net.open_public) -> str:
-    """The first of ``links`` that answers as an image through the public-address fetch, as
-    the address it was finally served from, or ''. The mail client loads it later, so a page
-    must not be able to name a service inside the network: the check is made now, on the
-    address and every redirect. (A name that changes its address afterwards is not caught.)"""
+PICTURE_MAX = 5_000_000
+
+
+def picture(links: list[str], get: Any = net.get_public) -> bytes:
+    """The bytes of the first of ``links`` that can be fetched through the public-address
+    fetch, or b''. The mail carries the picture itself, so the reader's mail client never asks
+    a publisher (or an address a publisher names) for anything."""
     for link in links[:3]:
         try:
-            with opener(link, timeout=15) as r:
-                final, kind = web_link(r.geturl()), r.headers.get_content_type()
+            raw = get(link, limit=PICTURE_MAX, timeout=15)
         except Exception:  # pylint: disable=broad-exception-caught
             continue  # a picture is optional: no failure of its server may cost the article
-        if final.startswith("https://") and len(final) <= IMAGE_MAX and kind.startswith("image/"):
-            return final
-    return ""
+        if raw:
+            return raw
+    return b""
 
 
 class Page(str):
-    """An article's text, with the address of its picture beside it."""
+    """An article's text, with the bytes of its picture beside it."""
 
-    image: str = ""
+    image: bytes = b""
 
 
 def read_page(url: str) -> Page:
@@ -489,5 +490,5 @@ def read_page(url: str) -> Page:
     except (OSError, urllib.error.URLError) as e:
         raise FeedError(f"could not connect ({type(e).__name__})") from None
     page = Page(article_text(body))
-    page.image = public_image(page_images(body))
+    page.image = picture(page_images(body))
     return page

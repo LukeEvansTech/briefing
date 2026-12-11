@@ -17,7 +17,7 @@ import time
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from fieldkit import runs, scheduler
+from fieldkit import mail, runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
@@ -351,9 +351,11 @@ def trimmed(text: str, cap: int = FALLBACK_MAX) -> str:
     return cut[: cut.rfind(" ")].rstrip(",;:") + "…" if " " in cut else cut[: cap - 1] + "…"
 
 
-def summarise(db: DB, model: Any, item: dict, lead: bool, read: PageReader) -> tuple[str, str, str]:
+def summarise(
+    db: DB, model: Any, item: dict, lead: bool, read: PageReader
+) -> tuple[str, str, bytes]:
     """(summary, where its text came from: ``article``, ``feed`` or ``FALLBACK``, the page's
-    picture or ''). The summary is never empty:
+    picture as a small JPEG or b''). The summary is never empty:
     a summary the model fails twice is the feed's own text, trimmed, so one failure never stops
     the edition or its mail."""
     try:
@@ -361,7 +363,8 @@ def summarise(db: DB, model: Any, item: dict, lead: bool, read: PageReader) -> t
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.info("article %s not read: %s", item["id"], type(e).__name__)
         text = ""
-    image = getattr(text, "image", "")
+    # in the mail the lead's picture is full width and the others are thumbnails
+    image = mail.thumb(getattr(text, "image", b"") or b"", 640 if lead else 200) or b""
     source = "article" if len(text) >= ARTICLE_MIN else "feed"
     if source == "feed":
         text = item["text"]
@@ -512,7 +515,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     picks: list[int] = []
     ranks: dict[int, tuple[float, str]] = {}
     lead: dict[int, int] = {}
-    summaries: dict[int, tuple[str | None, str, str]] = {}
+    summaries: dict[int, tuple[str | None, str, bytes]] = {}
     if reps:
         began = time.monotonic()
         found = rank(db, model, reps, every=rebuild)
@@ -571,7 +574,7 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     rows: list[dict],
     picks: list[int],
     ranks: dict[int, tuple[float, str]],
-    summaries: dict[int, tuple[str | None, str, str]],
+    summaries: dict[int, tuple[str | None, str, bytes]],
     merged: dict[str, str],
     stories: int,
     left: int,
@@ -608,6 +611,10 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             c.execute(
                 "UPDATE items SET rank = ?, why = ? WHERE id = ?", (score, why or None, item_id)
             )
+        c.execute(  # pictures are for the mail: old ones go, so the file does not grow with them
+            "UPDATE items SET image = NULL WHERE image IS NOT NULL AND day < date(?, '-14 days')",
+            (day,),
+        )
         for n, item_id in enumerate(picks):
             text, source, image = summaries[item_id]
             c.execute(

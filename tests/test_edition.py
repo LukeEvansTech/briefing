@@ -1,7 +1,9 @@
 """Story collapse, picks, article fallback, idempotence and the mail."""
 
+import io
 import json
-from email.message import Message
+
+from PIL import Image
 
 from briefing import edition, feeds, letter
 from briefing.db import save_text
@@ -263,37 +265,30 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
     assert feeds.page_images(b'<meta property="og:image" content="/relative.jpg">') == []
     assert feeds.page_images(b'<meta property="og:image" content="javascript:alert(1)">') == []
 
-    class Answer:
-        def __init__(self, url, kind):
-            self.url, self.headers = url, Message()
-            self.headers["Content-Type"] = kind
-
-        def geturl(self):
-            return self.url
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_a):
-            return False
-
-    def opener(link, **_kw):  # the guarded fetch refuses a private address with ValueError
+    def get(link, **_kw):  # the guarded fetch refuses a private address with ValueError
         if "inside" in link:
             raise ValueError("not a public address")
         if "broken" in link:
             raise RuntimeError("a malformed answer")
-        return Answer(link, "text/html" if "page" in link else "image/jpeg")
+        return b"bytes of " + link.encode()
 
-    links = ["https://inside.example/a.jpg", "https://x.example/page", "https://x.example/b.jpg"]
-    assert feeds.public_image(links, opener) == "https://x.example/b.jpg"
-    assert feeds.public_image(links[:2], opener) == ""
-    assert feeds.public_image(["https://broken.example/a.jpg"], opener) == ""
-    s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
+    links = ["https://inside.example/a.jpg", "https://broken.example/b.jpg", "https://x.example/c"]
+    assert feeds.picture(links, get) == b"bytes of https://x.example/c"
+    assert feeds.picture(links[:2], get) == b""
+
+    s = settings(
+        BRIEFING_PUBLIC_URL="https://briefing.example.test",
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+    )
     sorted_items(db, 3)
+    out = io.BytesIO()
+    Image.new("RGB", (900, 600), "red").save(out, "PNG")
 
     def read(_url):
         text = feeds.Page("Long enough to count as an article. " * 20)
-        text.image = "https://cdn.example/pic.jpg"
+        text.image = out.getvalue()
         return text
 
     model = data.Model(
@@ -301,9 +296,18 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
     )
     edition.run(db, s, mail=False, model=model, read=read)
     day = db.one("SELECT day FROM days")["day"]
-    assert db.one("SELECT COUNT(*) AS n FROM items WHERE image IS NOT NULL")["n"] == 3
-    _subject, html, _text = letter.render(s, letter.content(db, day))
-    assert html.count('<img src="https://cdn.example/pic.jpg"') == 3
+    sizes = [
+        Image.open(io.BytesIO(r["image"])).size
+        for r in db.all("SELECT image FROM items WHERE pick = 1 ORDER BY lead DESC")
+    ]
+    assert sizes == [(640, 427), (200, 133), (200, 133)]  # the lead's is the big one
+    sent = []
+    letter.deliver(db, s, day, send=lambda *a: sent.append(a) or "sent")
+    html, photos = sent[0][5], sent[0][7]
+    assert len(photos.parts) == 3 and html.count('<img src="cid:') == 3
+    assert '<img src="http' not in html  # nothing for a mail client to fetch
+    db.run("UPDATE items SET image = x'00' WHERE id = (SELECT MIN(id) FROM items)")
+    db.run("UPDATE items SET day = '2020-01-01' WHERE id = (SELECT MIN(id) FROM items)")
     edition.run(db, s, mail=False, model=model, read=lambda _u: "", day=day, rebuild=True)
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE image IS NOT NULL")["n"] == 0
 
