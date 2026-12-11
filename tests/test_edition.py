@@ -277,7 +277,7 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
         def __exit__(self, *_a):
             return False
 
-    def opener(link, timeout):  # the guarded fetch refuses a private address with ValueError
+    def opener(link, **_kw):  # the guarded fetch refuses a private address with ValueError
         if "inside" in link:
             raise ValueError("not a public address")
         return Answer(link, "text/html" if "page" in link else "image/jpeg")
