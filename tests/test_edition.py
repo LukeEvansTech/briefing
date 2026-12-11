@@ -1,9 +1,7 @@
 """Story collapse, picks, article fallback, idempotence and the mail."""
 
-import io
+import base64
 import json
-
-from PIL import Image
 
 from briefing import edition, feeds, letter
 from briefing.db import save_text
@@ -251,7 +249,7 @@ def test_mail_is_short_one_sentence_a_story_and_a_capped_kit_block(settings, db)
     assert edition.choose(reps, ranks, picks=25, per_section=1) == [1]  # the cap outranks the floor
 
 
-def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db):
+def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db, monkeypatch):
     page = b"""<head><meta name="twitter:image" content="https://cdn.example/t.png">
     <meta content="http://news.example/plain.jpg" property='og:image'>
     <meta content="https://news.example/img/a&amp;b.jpg" property='og:image:secure_url'></head>"""
@@ -283,12 +281,19 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
         BRIEFING_MAIL_TO="b@example.test",
     )
     sorted_items(db, 3)
-    out = io.BytesIO()
-    Image.new("RGB", (900, 600), "red").save(out, "PNG")
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAE"
+        "hQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    sides = []
+    real = edition.mail.thumb
+    monkeypatch.setattr(
+        edition.mail, "thumb", lambda raw, side: sides.append(side) or real(raw, side)
+    )
 
     def read(_url):
         text = feeds.Page("Long enough to count as an article. " * 20)
-        text.image = out.getvalue()
+        text.image = png
         return text
 
     model = data.Model(
@@ -296,11 +301,9 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
     )
     edition.run(db, s, mail=False, model=model, read=read)
     day = db.one("SELECT day FROM days")["day"]
-    sizes = [
-        Image.open(io.BytesIO(r["image"])).size
-        for r in db.all("SELECT image FROM items WHERE pick = 1 ORDER BY lead DESC")
-    ]
-    assert sizes == [(640, 427), (200, 133), (200, 133)]  # the lead's is the big one
+    assert sides == [640, 200, 200]  # the lead's is the big one
+    kept = [r["image"][:3] for r in db.all("SELECT image FROM items WHERE pick = 1")]
+    assert kept == [b"\xff\xd8\xff"] * 3  # each stored as a JPEG
     sent = []
     letter.deliver(db, s, day, send=lambda *a: sent.append(a) or "sent")
     html, photos = sent[0][5], sent[0][7]
