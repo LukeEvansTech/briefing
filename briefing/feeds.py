@@ -429,18 +429,22 @@ ATTR = re.compile(r"""([a-z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
 IMAGE_MAX = 1000
 
 
-def page_image(body: bytes, base: str = "") -> str:
-    """The picture a page names for itself (``og:image``, else ``twitter:image``) as an
-    absolute https link, or ''. Only the address is kept: the mail shows it, nothing fetches
-    it here."""
-    found: dict[str, str] = {}
+def page_image(body: bytes) -> str:
+    """The picture a page names for itself: its first ``og:image`` that is an absolute https
+    link, else its first such ``twitter:image``, or ''. Only the address is kept: the mail
+    shows it, nothing fetches it here."""
+    # shortcut: a relative address is dropped, since the page's address after redirects is
+    # not known here; resolve it once fieldkit's fetch returns the final address
+    found: dict[str, list[str]] = {}
     for tag in META.findall(body[:200_000].decode("utf-8", "replace")):
         attrs = {m[0].lower(): html.unescape(m[1] or m[2]) for m in ATTR.findall(tag)}
         name = (attrs.get("property") or attrs.get("name") or "").lower()
         if name in ("og:image", "og:image:secure_url", "twitter:image"):
-            found.setdefault(name.split(":")[0], attrs.get("content", ""))
-    link = web_link(found.get("og") or found.get("twitter"), base)
-    return link if link.startswith("https://") and len(link) <= IMAGE_MAX else ""
+            found.setdefault(name.split(":")[0], []).append(attrs.get("content", ""))
+    for link in map(web_link, found.get("og", []) + found.get("twitter", [])):
+        if link.startswith("https://") and len(link) <= IMAGE_MAX:
+            return link
+    return ""
 
 
 class Page(str):
@@ -463,5 +467,5 @@ def read_page(url: str) -> Page:
     except (OSError, urllib.error.URLError) as e:
         raise FeedError(f"could not connect ({type(e).__name__})") from None
     page = Page(article_text(body))
-    page.image = page_image(body, url)
+    page.image = page_image(body)
     return page
