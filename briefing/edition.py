@@ -370,7 +370,7 @@ def summarise(
     source = "article" if len(text) >= ARTICLE_MIN else "feed"
     if source == "feed":
         text = item["text"]
-    length = "three sentences" if lead else "one or two short sentences"
+    length = "three sentences" if lead else "one sentence of at most 30 words"
     data = {
         "profile": store.text(db, "profile")["text"],  # in the prompt, so in the cache key
         "title": item["title"],
