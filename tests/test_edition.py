@@ -2,7 +2,7 @@
 
 import json
 
-from briefing import edition, letter
+from briefing import edition, feeds, letter
 from briefing.db import save_text
 
 from . import data
@@ -246,6 +246,32 @@ def test_mail_is_short_one_sentence_a_story_and_a_capped_kit_block(settings, db)
     reps = [rep(i, "ai") for i in range(1, 4)]
     ranks = {i: (90.0 - i, "") for i in range(1, 4)}
     assert edition.choose(reps, ranks, picks=25, per_section=1) == [1]  # the cap outranks the floor
+
+
+def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db):
+    page = b"""<head><meta name="twitter:image" content="https://cdn.example/t.png">
+    <meta content="/img/a&amp;b.jpg" property='og:image'></head>"""
+    assert feeds.page_image(page, "https://news.example/x") == "https://news.example/img/a&b.jpg"
+    assert feeds.page_image(b'<meta property="og:image" content="http://x.example/a.jpg">') == ""
+    assert feeds.page_image(b'<meta property="og:image" content="javascript:alert(1)">') == ""
+    s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
+    sorted_items(db, 3)
+
+    def read(_url):
+        text = feeds.Page("Long enough to count as an article. " * 20)
+        text.image = "https://cdn.example/pic.jpg"
+        return text
+
+    model = data.Model(
+        lambda p: ranker(p) if p.startswith("TASK: rank") else json.dumps({"summary": "Said."})
+    )
+    edition.run(db, s, mail=False, model=model, read=read)
+    day = db.one("SELECT day FROM days")["day"]
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE image IS NOT NULL")["n"] == 3
+    _subject, html, _text = letter.render(s, letter.content(db, day))
+    assert html.count('<img src="https://cdn.example/pic.jpg"') == 3
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "", day=day, rebuild=True)
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE image IS NOT NULL")["n"] == 0
 
 
 def test_mail_sends_and_records(settings, db):

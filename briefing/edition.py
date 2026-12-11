@@ -351,8 +351,11 @@ def trimmed(text: str, cap: int = FALLBACK_MAX) -> str:
     return cut[: cut.rfind(" ")].rstrip(",;:") + "…" if " " in cut else cut[: cap - 1] + "…"
 
 
-def summarise(db: DB, model: Any, item: dict, lead: bool, read: PageReader) -> tuple[str, str]:
-    """(summary, where its text came from: ``article``, ``feed`` or ``FALLBACK``). Never empty:
+def summarise(
+    db: DB, model: Any, item: dict, lead: bool, read: PageReader
+) -> tuple[str, str, str]:
+    """(summary, where its text came from: ``article``, ``feed`` or ``FALLBACK``, the page's
+    picture or ''). The summary is never empty:
     a summary the model fails twice is the feed's own text, trimmed, so one failure never stops
     the edition or its mail."""
     try:
@@ -360,6 +363,7 @@ def summarise(db: DB, model: Any, item: dict, lead: bool, read: PageReader) -> t
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.info("article %s not read: %s", item["id"], type(e).__name__)
         text = ""
+    image = getattr(text, "image", "")
     source = "article" if len(text) >= ARTICLE_MIN else "feed"
     if source == "feed":
         text = item["text"]
@@ -381,8 +385,8 @@ def summarise(db: DB, model: Any, item: dict, lead: bool, read: PageReader) -> t
         )
         said = sentence(answer.get("summary") if isinstance(answer, dict) else None, SUMMARY_MAX)
         if said:
-            return said, source
-    return trimmed(item["text"]) or item["title"], FALLBACK
+            return said, source, image
+    return trimmed(item["text"]) or item["title"], FALLBACK, image
 
 
 def run(
@@ -510,7 +514,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     picks: list[int] = []
     ranks: dict[int, tuple[float, str]] = {}
     lead: dict[int, int] = {}
-    summaries: dict[int, tuple[str | None, str]] = {}
+    summaries: dict[int, tuple[str | None, str, str]] = {}
     if reps:
         began = time.monotonic()
         found = rank(db, model, reps, every=rebuild)
@@ -533,11 +537,11 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         by_id = {r["id"]: r for r in reps}
         for n, item_id in enumerate(picks):
             summaries[item_id] = summarise(db, model, by_id[item_id], n == 0, read)
-        read_n = sum(1 for _, f in summaries.values() if f == "article")
+        read_n = sum(1 for _, f, _ in summaries.values() if f == "article")
         took = time.monotonic() - began
         # partial flag only: a page not read (paywall, block) is routine; a summary the model
         # failed is a fault, so it gets an error text, which the ledger reads as partial
-        failed_n = sum(1 for _, f in summaries.values() if f == FALLBACK)
+        failed_n = sum(1 for _, f, _ in summaries.values() if f == FALLBACK)
         error = f"{failed_n} summaries from feed text: the model gave none" if failed_n else None
         EDITION.source(db, run_id, "articles", read_n, error, took, read_n < len(summaries))
         kept = {
@@ -569,7 +573,7 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     rows: list[dict],
     picks: list[int],
     ranks: dict[int, tuple[float, str]],
-    summaries: dict[int, tuple[str | None, str]],
+    summaries: dict[int, tuple[str | None, str, str]],
     merged: dict[str, str],
     stories: int,
     left: int,
@@ -593,7 +597,7 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         if rebuild:
             c.execute(
                 "UPDATE items SET day = NULL, pick = 0, lead = 0, rank = NULL, why = NULL,"
-                " summary = NULL, summary_from = NULL WHERE day = ?",
+                " summary = NULL, summary_from = NULL, image = NULL WHERE day = ?",
                 (day,),
             )
         c.executemany("UPDATE items SET day = ? WHERE id = ?", [(day, r["id"]) for r in rows])
@@ -607,10 +611,11 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 "UPDATE items SET rank = ?, why = ? WHERE id = ?", (score, why or None, item_id)
             )
         for n, item_id in enumerate(picks):
-            text, source = summaries[item_id]
+            text, source, image = summaries[item_id]
             c.execute(
-                "UPDATE items SET pick = 1, lead = ?, summary = ?, summary_from = ? WHERE id = ?",
-                (int(n == 0), text, source, item_id),
+                "UPDATE items SET pick = 1, lead = ?, summary = ?, summary_from = ?, image = ?"
+                " WHERE id = ?",
+                (int(n == 0), text, source, image or None, item_id),
             )
         c.execute(
             "INSERT INTO days (day, built_at, counts, mail_state) VALUES (?, ?, ?, '')"

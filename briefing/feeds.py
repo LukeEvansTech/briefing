@@ -424,7 +424,32 @@ def fetch(
     return Fetched(body, got_etag or etag, got_mod or modified, final or url)
 
 
-def read_page(url: str) -> str:
+META = re.compile(r"<meta\b[^>]{0,2000}>", re.I)
+ATTR = re.compile(r"""([a-z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
+IMAGE_MAX = 1000
+
+
+def page_image(body: bytes, base: str = "") -> str:
+    """The picture a page names for itself (``og:image``, else ``twitter:image``) as an
+    absolute https link, or ''. Only the address is kept: the mail shows it, nothing fetches
+    it here."""
+    found: dict[str, str] = {}
+    for tag in META.findall(body[:200_000].decode("utf-8", "replace")):
+        attrs = {m[0].lower(): html.unescape(m[1] or m[2]) for m in ATTR.findall(tag)}
+        name = (attrs.get("property") or attrs.get("name") or "").lower()
+        if name in ("og:image", "og:image:secure_url", "twitter:image"):
+            found.setdefault(name.split(":")[0], attrs.get("content", ""))
+    link = web_link(found.get("og") or found.get("twitter"), base)
+    return link if link.startswith("https://") and len(link) <= IMAGE_MAX else ""
+
+
+class Page(str):
+    """An article's text, with the address of its picture beside it."""
+
+    image: str = ""
+
+
+def read_page(url: str) -> Page:
     """The paragraphs of an article, through fieldkit's public-address fetch; raises
     FeedError for a refused, blocked or empty page."""
     if not web_link(url):
@@ -437,4 +462,6 @@ def read_page(url: str) -> str:
         raise FeedError("refused: not a public address") from None
     except (OSError, urllib.error.URLError) as e:
         raise FeedError(f"could not connect ({type(e).__name__})") from None
-    return article_text(body)
+    page = Page(article_text(body))
+    page.image = page_image(body, url)
+    return page

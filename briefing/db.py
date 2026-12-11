@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from fieldkit import llm_cache, runs
-from fieldkit.db import DB
+from fieldkit.db import DB, add_column
 
 FETCH = runs.Ledger(prefix="fetch_")
 EDITION = runs.Ledger(prefix="edition_")
@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS items (
     why TEXT,
     summary TEXT,
     summary_from TEXT,
+    image TEXT,                     -- a pick's picture: an https address, shown in the mail
     vote INTEGER NOT NULL DEFAULT 0,
     voted_at TEXT,
     version INTEGER NOT NULL DEFAULT 1,
@@ -104,6 +105,7 @@ END;
 
 def migrate(c: sqlite3.Connection) -> None:
     """Columns added after the first release go here, one ``add_column`` each."""
+    add_column(c, "items", "image", "TEXT")
     for name in TEXTS:
         c.execute(
             "INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)",
