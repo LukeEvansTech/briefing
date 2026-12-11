@@ -39,7 +39,11 @@ For every item return:
 - section: one slug from the list above (each item has a "hint", its source's usual section)
 - story: a short lower-case key naming the event, two to eight words, no punctuation, so that
   two reports of the same event get the same key (e.g. "openssl 3 5 critical flaw")
-- kit: the exact kit entry the item concerns, copied from the kit list, or null
+- kit: the exact kit entry, copied from the kit list, only when the item is news someone who
+  runs that product must act on or plan for: a security flaw or advisory in it, an outage, a
+  breaking change, an end of support, or a major new version. Never for a mention in passing,
+  a question, discussion, joke or how-to, a routine release or one line of a changelog.
+  Otherwise null
 - customer: the exact customer technology, copied from the customer list, only when the item
   is a change someone must plan for or tell a customer about: a retirement or deprecation with
   a date, a changed default, a breaking change, a new or changed security control, a licensing

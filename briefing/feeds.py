@@ -424,7 +424,59 @@ def fetch(
     return Fetched(body, got_etag or etag, got_mod or modified, final or url)
 
 
-def read_page(url: str) -> str:
+IMAGE_MAX = 1000  # characters of a picture's address
+
+
+class _Meta(HTMLParser):
+    """The pictures a page names for itself, og:image before twitter:image."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: dict[str, list[str]] = {"og": [], "twitter": []}
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag != "meta":
+            return
+        a = dict(attrs)
+        name = (a.get("property") or a.get("name") or "").lower()
+        if name in ("og:image", "og:image:secure_url", "twitter:image"):
+            self.found[name.split(":")[0]].append(a.get("content") or "")
+
+
+def page_images(body: bytes) -> list[str]:
+    """The absolute https pictures a page names for itself, in the order to try them."""
+    # shortcut: a relative address is dropped, since the page's address after redirects is
+    # not known here; resolve it once fieldkit's fetch returns the final address
+    p = _Meta()
+    p.feed(body[:200_000].decode("utf-8", "replace"))
+    links = map(web_link, p.found["og"] + p.found["twitter"])
+    return [u for u in links if u.startswith("https://") and len(u) <= IMAGE_MAX]
+
+
+PICTURE_MAX = 5_000_000
+
+
+def picture(links: list[str], get: Any = net.get_public) -> bytes:
+    """The bytes of the first of ``links`` that can be fetched through the public-address
+    fetch, or b''. The mail carries the picture itself, so the reader's mail client never asks
+    a publisher (or an address a publisher names) for anything."""
+    for link in links[:3]:
+        try:
+            raw = get(link, limit=PICTURE_MAX, timeout=15)
+        except Exception:  # pylint: disable=broad-exception-caught
+            continue  # a picture is optional: no failure of its server may cost the article
+        if raw:
+            return raw
+    return b""
+
+
+class Page(str):
+    """An article's text, with the bytes of its picture beside it."""
+
+    image: bytes = b""
+
+
+def read_page(url: str) -> Page:
     """The paragraphs of an article, through fieldkit's public-address fetch; raises
     FeedError for a refused, blocked or empty page."""
     if not web_link(url):
@@ -437,4 +489,6 @@ def read_page(url: str) -> str:
         raise FeedError("refused: not a public address") from None
     except (OSError, urllib.error.URLError) as e:
         raise FeedError(f"could not connect ({type(e).__name__})") from None
-    return article_text(body)
+    page = Page(article_text(body))
+    page.image = picture(page_images(body))
+    return page

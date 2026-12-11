@@ -22,6 +22,7 @@ from .config import LABELS, SLUGS, Settings
 IDENTITY = "briefing"  # the row in fieldkit's identities.json; one place to change it
 NOTHING = "nothing to send: no new items"
 CUSTOMERS_MAX = 8
+KIT_MAX = 6
 ENV = Environment(
     loader=FileSystemLoader([Path(__file__).parent / "templates", design.PATH]),
     autoescape=select_autoescape(["html"]),
@@ -63,12 +64,14 @@ def content(db: DB, day: str) -> dict:
         lead["lead"] = 1
     seen: set[str] = set()  # one item per story on the whole page, in the first group it fits
 
-    def once(rows: list[dict], cap: int | None = None) -> list[dict]:
+    def once(rows: list[dict], cap: int | None = None, per: str = "") -> list[dict]:
         out: list[dict] = []
         for r in rows:
             if cap is not None and len(out) >= cap:
                 break  # what does not fit here stays free for a later group
             key = r["story"] or f"#{r['id']}"
+            if per and any(o[per] == r[per] for o in out):
+                continue  # one entry a product: three releases of it are one line too many
             if key not in seen:
                 seen.add(key)
                 out.append(r)
@@ -109,7 +112,9 @@ def content(db: DB, day: str) -> dict:
             ),
             "kit",
             urgent=True,
-        )
+        ),
+        KIT_MAX,
+        "kit",
     )
     order = {slug: n for n, slug in enumerate(SLUGS)}
     sections = []
@@ -142,14 +147,21 @@ def content(db: DB, day: str) -> dict:
     }
 
 
-def render(s: Settings, page: dict) -> tuple[str, str, str]:
-    """(subject, html, text) of the day's mail."""
+def render(s: Settings, page: dict, photos: mail.Photos | None = None) -> tuple[str, str, str]:
+    """(subject, html, text) of the day's mail; its pictures are added to ``photos``."""
+    photos = photos or mail.Photos("briefing")
+    shown = [page["lead"]] if page["lead"] else []
+    for i in (
+        shown + page["customers"] + page["kit"] + [m for _, _, ms in page["sections"] for m in ms]
+    ):
+        photos.add(str(i["id"]), i.get("image"))
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
     when = dt.date.fromisoformat(page["day"])
     ctx = {
         **page,
         "d": design.mail(IDENTITY),
+        "photos": photos,
         "subject": subject,
         "date": f"{when:%a} {when.day} {when:%b %Y}",
         "day_link": s.common.link(f"/days/{page['day']}"),
@@ -189,9 +201,18 @@ def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
         state = "off"
     else:
         c = s.common
-        subject, html, text = render(s, page)
+        photos = mail.Photos("briefing")
+        subject, html, text = render(s, page, photos)
         state = send(
-            c.smtp_host, c.smtp_port, c.mail_from, c.mail_to, subject, html, text, None, "Briefing"
+            c.smtp_host,
+            c.smtp_port,
+            c.mail_from,
+            c.mail_to,
+            subject,
+            html,
+            text,
+            photos,
+            "Briefing",
         )
     db.run(
         "UPDATE days SET mail_state = ?,"

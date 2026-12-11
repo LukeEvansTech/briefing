@@ -18,9 +18,10 @@ items up and down.
   folds reports of one story together, ranks them against the owner's profile and past votes
   with the write model (at most 240 stories, those from the best-scored sources first, 50 a
   call; a call that fails twice is skipped, and its stories and the rest wait for the next
-  edition while they are still inside the 36 hours), picks up to 25 (at most 5 a section; Collecting and Retro gaming only
-  at a score of 80 or more), summarises each from its article (or the feed text when the page
-  cannot be read) and mails the day: the lead story, For your customers, Affects your kit,
+  edition while they are still inside the 36 hours), picks up to 25 (each section's best two
+  scored 40 or more first, then the rest by score, at most 5 a section), summarises each
+  from its article (or the feed text when the page cannot be read), keeps the picture the
+  page names for itself, and mails the day: the lead story, For your customers, Affects your kit,
   then the picks by section and a link to the day page.
 - **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
   (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,

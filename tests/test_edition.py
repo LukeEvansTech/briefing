@@ -1,8 +1,9 @@
 """Story collapse, picks, article fallback, idempotence and the mail."""
 
+import base64
 import json
 
-from briefing import edition, letter
+from briefing import edition, feeds, letter
 from briefing.db import save_text
 
 from . import data
@@ -25,12 +26,14 @@ def test_choose_caps_and_bars():
         rep(10, "security"),
     ]
     ranks = {i: (90.0 - i, "") for i in range(1, 8)}
-    ranks.update({8: (79.0, ""), 9: (80.0, ""), 10: (10.0, "")})
+    ranks.update({8: (45.0, ""), 9: (80.0, ""), 10: (10.0, "")})
     got = edition.choose(reps, ranks, picks=25, per_section=5)
     assert got[:5] == [1, 2, 3, 4, 5]
     assert 6 not in got and 7 not in got  # five a section
-    assert 8 not in got and 9 in got  # retro and collecting need 80
-    assert edition.choose(reps, ranks, picks=3, per_section=5) == [1, 2, 3]
+    assert got[-1] == 10  # best first, whatever the order they were taken in
+    # every section's best comes before a third story of the strongest section; a story
+    # under the bar (10) has no reserved place
+    assert edition.choose(reps, ranks, picks=4, per_section=5) == [1, 2, 9, 8]
 
 
 def test_scored_drops_links_and_unknown_ids():
@@ -225,6 +228,100 @@ def test_mail_order_and_links(settings, db):
     assert links <= stored | {f"https://briefing.example.test/days/{day}"}
 
 
+def test_mail_is_short_one_sentence_a_story_and_a_capped_kit_block(settings, db):
+    s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
+    save_text(db, "kit", "Widgetd 4", 1)
+    ids = sorted_items(db, 12)
+    db.run("UPDATE items SET kit = 'Product ' || id")
+    db.run("UPDATE items SET kit = 'Widgetd 4' WHERE id IN (?, ?)", ids[-1], ids[-2])
+    model = data.Model(
+        lambda p: ranker(p) if p.startswith("TASK: rank") else json.dumps({"summary": "One. Two."})
+    )
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    page = letter.content(db, db.one("SELECT day FROM days")["day"])
+    assert len(page["kit"]) == letter.KIT_MAX < len(ids) - 1
+    assert len({i["kit"] for i in page["kit"]}) == letter.KIT_MAX  # one entry a product
+    _subject, html, _text = letter.render(s, page)
+    # the lead alone says why it was picked
+    assert f"Reason {ids[0]}." in html and f"Reason {ids[1]}." not in html
+    reps = [rep(i, "ai") for i in range(1, 4)]
+    ranks = {i: (90.0 - i, "") for i in range(1, 4)}
+    assert edition.choose(reps, ranks, picks=25, per_section=1) == [1]  # the cap outranks the floor
+
+
+def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db, monkeypatch):
+    page = b"""<head><meta name="twitter:image" content="https://cdn.example/t.png">
+    <meta content="http://news.example/plain.jpg" property='og:image'>
+    <meta content="https://news.example/img/a&amp;b.jpg" property='og:image:secure_url'></head>"""
+    assert feeds.page_images(page) == [
+        "https://news.example/img/a&b.jpg",
+        "https://cdn.example/t.png",
+    ]
+    assert feeds.page_images(b"<meta property=og:image content=https://x.example/u.jpg>") == [
+        "https://x.example/u.jpg"
+    ]
+    assert feeds.page_images(b'<meta property="og:image" content="/relative.jpg">') == []
+    assert feeds.page_images(b'<meta property="og:image" content="javascript:alert(1)">') == []
+
+    def get(link, **_kw):  # the guarded fetch refuses a private address with ValueError
+        if "inside" in link:
+            raise ValueError("not a public address")
+        if "broken" in link:
+            raise RuntimeError("a malformed answer")
+        return b"bytes of " + link.encode()
+
+    links = ["https://inside.example/a.jpg", "https://broken.example/b.jpg", "https://x.example/c"]
+    assert feeds.picture(links, get) == b"bytes of https://x.example/c"
+    assert feeds.picture(links[:2], get) == b""
+
+    s = settings(
+        BRIEFING_PUBLIC_URL="https://briefing.example.test",
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="a@example.test",
+        BRIEFING_MAIL_TO="b@example.test",
+    )
+    sorted_items(db, 3)
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAE"
+        "hQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    sides = []
+    real = edition.mail.thumb
+    monkeypatch.setattr(
+        edition.mail, "thumb", lambda raw, side: sides.append(side) or real(raw, side)
+    )
+
+    def read(_url):
+        text = feeds.Page("Long enough to count as an article. " * 20)
+        text.image = png
+        return text
+
+    model = data.Model(
+        lambda p: ranker(p) if p.startswith("TASK: rank") else json.dumps({"summary": "Said."})
+    )
+    edition.run(db, s, mail=False, model=model, read=read)
+    day = db.one("SELECT day FROM days")["day"]
+    assert sides == [640, 200, 200]  # the lead's is the big one
+    kept = [r["image"][:3] for r in db.all("SELECT image FROM items WHERE pick = 1")]
+    assert kept == [b"\xff\xd8\xff"] * 3  # each stored as a JPEG
+    sent = []
+    letter.deliver(db, s, day, send=lambda *a: sent.append(a) or "sent")
+    html, photos = sent[0][5], sent[0][7]
+    assert len(photos.parts) == 3 and html.count('<img src="cid:') == 3
+    assert '<img src="http' not in html  # nothing for a mail client to fetch
+
+    def broken(_raw, _side):
+        raise SyntaxError("not a picture after all")
+
+    monkeypatch.setattr(edition.mail, "thumb", broken)
+    edition.run(db, s, mail=False, model=model, read=read, day=day, rebuild=True)
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1 AND image IS NULL")["n"] == 3
+    db.run("UPDATE items SET image = x'00' WHERE id = (SELECT MIN(id) FROM items)")
+    db.run("UPDATE items SET day = '2020-01-01' WHERE id = (SELECT MIN(id) FROM items)")
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "", day=day, rebuild=True)
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE image IS NOT NULL")["n"] == 0
+
+
 def test_mail_sends_and_records(settings, db):
     s = settings(
         BRIEFING_SMTP_HOST="mail.example.test",
@@ -401,9 +498,10 @@ def test_customer_overflow_still_shows_elsewhere(settings, db):
     extra = extra[-(letter.CUSTOMERS_MAX + 2) :]
     for n, i in enumerate(extra):
         db.run(
-            "UPDATE items SET day = ?, story = ?, customer = 'Cloud Suite', kit = 'Widgetd 4',"
+            "UPDATE items SET day = ?, story = ?, customer = 'Cloud Suite', kit = ?,"
             " published = ? WHERE id = ?",
             day,
+            f"Widgetd {n}",
             f"cust {n}",
             f"2026-12-0{n % 9 + 1} 0{n % 9}:00:00",
             i,
