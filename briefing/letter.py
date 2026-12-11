@@ -47,7 +47,6 @@ def _item(r: Any) -> dict:
     d["when"] = d["published"] or d["fetched"]
     d["section_label"] = LABELS.get(d["section"] or "other", LABELS["other"])
     d["line"] = d["summary"] or d["why"] or first_sentence(d["text"])
-    d["short"] = first_sentence(d["line"])  # the mail gives every story but the lead one sentence
     return d
 
 

@@ -241,8 +241,11 @@ def test_mail_is_short_one_sentence_a_story_and_a_capped_kit_block(settings, db)
     assert len(page["kit"]) == letter.KIT_MAX < len(ids) - 1
     assert len({i["kit"] for i in page["kit"]}) == letter.KIT_MAX  # one entry a product
     _subject, html, _text = letter.render(s, page)
-    assert html.count("One. Two.") == 1  # the lead alone keeps its whole summary
-    assert html.count(">One.<") >= 1
+    # the lead alone says why it was picked
+    assert f"Reason {ids[0]}." in html and f"Reason {ids[1]}." not in html
+    reps = [rep(i, "ai") for i in range(1, 4)]
+    ranks = {i: (90.0 - i, "") for i in range(1, 4)}
+    assert edition.choose(reps, ranks, picks=25, per_section=1) == [1]  # the cap outranks the floor
 
 
 def test_mail_sends_and_records(settings, db):

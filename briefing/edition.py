@@ -324,7 +324,7 @@ def choose(
             section = by_id[item_id]["section"] or "other"
             if floor and ranks[item_id][0] < FLOOR_BAR:
                 break  # best first: nothing after this reaches the bar
-            if per.get(section, 0) >= (FLOOR if floor else per_section):
+            if per.get(section, 0) >= (min(FLOOR, per_section) if floor else per_section):
                 continue
             taken.add(item_id)
             per[section] = per.get(section, 0) + 1
