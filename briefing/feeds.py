@@ -462,8 +462,8 @@ def public_image(links: list[str], opener: Any = net.open_public) -> str:
         try:
             with opener(link, timeout=15) as r:
                 final, kind = web_link(r.geturl()), r.headers.get_content_type()
-        except (OSError, ValueError, urllib.error.URLError):
-            continue
+        except Exception:  # pylint: disable=broad-exception-caught
+            continue  # a picture is optional: no failure of its server may cost the article
         if final.startswith("https://") and len(final) <= IMAGE_MAX and kind.startswith("image/"):
             return final
     return ""

@@ -280,11 +280,14 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db)
     def opener(link, **_kw):  # the guarded fetch refuses a private address with ValueError
         if "inside" in link:
             raise ValueError("not a public address")
+        if "broken" in link:
+            raise RuntimeError("a malformed answer")
         return Answer(link, "text/html" if "page" in link else "image/jpeg")
 
     links = ["https://inside.example/a.jpg", "https://x.example/page", "https://x.example/b.jpg"]
     assert feeds.public_image(links, opener) == "https://x.example/b.jpg"
     assert feeds.public_image(links[:2], opener) == ""
+    assert feeds.public_image(["https://broken.example/a.jpg"], opener) == ""
     s = settings(BRIEFING_PUBLIC_URL="https://briefing.example.test")
     sorted_items(db, 3)
 
