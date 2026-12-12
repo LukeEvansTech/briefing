@@ -103,6 +103,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     tpl = Jinja2Templates(directory=HERE / "templates")
     pages.register(tpl.env, IDENTITY, TABS, tz=tz)
     tpl.env.globals["sections"] = SECTIONS
+    tpl.env.globals["reasons"] = votes.REASONS
     tpl.env.filters["dayname"] = dayname
     design.mount(app)
 
@@ -168,10 +169,11 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         return page(request, "search.html", "today", q=q, **found)
 
     @app.post("/items/{item_id}/vote")
-    def vote(item_id: int, vote: int = Form(...), version: int = Form(...), back: str = Form("/")):
-        if vote not in (1, -1):
-            raise HTTPException(400, "A vote is up or down.")
-        said = votes.vote(db, item_id, vote, version)
+    def vote(item_id: int, vote: str = Form(...), version: int = Form(...), back: str = Form("/")):
+        way, _, reason = vote.partition(":")
+        if way not in ("1", "-1") or (reason and (way != "-1" or reason not in votes.REASONS)):
+            raise HTTPException(400, "A vote is up or down, and a thumbs down may carry a reason.")
+        said = votes.vote(db, item_id, int(way), version, reason)
         if said == "missing":
             raise pages.not_found("No such item.", "Open Today", "/")
         return redirect(back_to(back), said, f"#item-{item_id}")

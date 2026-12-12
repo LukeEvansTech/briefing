@@ -16,27 +16,43 @@ from fieldkit.runs import now
 from .db import clamp, write
 
 
+# Why a story was not wanted. The page offers these under Thumbs down; the ranking model sees them.
+REASONS = ("off topic", "old news", "thin", "clickbait", "repeat", "other")
+
+
 def toggled(current: int, pressed: int) -> int:
     """Pressing the vote already given clears it; pressing the other one replaces it."""
     return 0 if current == pressed else pressed
 
 
-def vote(db: DB, item_id: int, pressed: int, version: int) -> str:
+def pressed_reason(vote_now: int, reasons_now: str, reason: str) -> tuple[int, str]:
+    """A thumbs down with a reason toggles that reason; taking the last one off clears the vote."""
+    had = [r for r in reasons_now.split(",") if r] if vote_now == -1 else []
+    kept = [r for r in had if r != reason] if reason in had else [*had, reason]
+    return (-1 if kept else 0), ",".join(kept)
+
+
+def vote(db: DB, item_id: int, pressed: int, version: int, reason: str = "") -> str:
     """Apply one press; ``"saved"``, ``"stale"`` (the page was out of date: nothing written) or
     ``"missing"``."""
     if pressed not in (1, -1):
         raise ValueError("a vote is 1 or -1")
+    if reason and (pressed != -1 or reason not in REASONS):
+        raise ValueError("a reason goes with a thumbs down and comes from REASONS")
     with write(db) as c:
         row = c.execute(
-            "SELECT vote, source_id, section FROM items WHERE id = ?", (item_id,)
+            "SELECT vote, reasons, source_id, section FROM items WHERE id = ?", (item_id,)
         ).fetchone()
         if row is None:
             return "missing"
-        new = toggled(row["vote"], pressed)
+        if reason:
+            new, why = pressed_reason(row["vote"], row["reasons"], reason)
+        else:
+            new, why = toggled(row["vote"], pressed), ""
         cur = c.execute(
-            "UPDATE items SET vote = ?, voted_at = ?, version = version + 1"
+            "UPDATE items SET vote = ?, reasons = ?, voted_at = ?, version = version + 1"
             " WHERE id = ? AND version = ?",
-            (new, now() if new else None, item_id, version),
+            (new, why, now() if new else None, item_id, version),
         )
         if cur.rowcount != 1:
             return "stale"

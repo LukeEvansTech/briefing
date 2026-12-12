@@ -21,6 +21,7 @@
 </tr>
 {%- endmacro -%}
 {% call m.frame(d, subject, lead.title if lead else "Today's briefing", "", date) %}
+  {{ m.end(d, [], today_link, "Open today's edition to vote") }}
   {% if lead %}{{ m.section(d, "Lead story") }}{{ story(lead, big=true) }}{% endif %}
   {% if customers %}
   {{ m.section(d, "For your customers") }}

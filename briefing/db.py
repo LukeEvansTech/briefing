@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS items (
     summary_from TEXT,
     image BLOB,                     -- a pick's picture as a small JPEG, sent inside the mail
     vote INTEGER NOT NULL DEFAULT 0,
+    reasons TEXT NOT NULL DEFAULT '',  -- why a thumbs down, comma-separated from votes.REASONS
     voted_at TEXT,
     version INTEGER NOT NULL DEFAULT 1,
     UNIQUE (source_id, guid)
@@ -106,6 +107,7 @@ END;
 def migrate(c: sqlite3.Connection) -> None:
     """Columns added after the first release go here, one ``add_column`` each."""
     add_column(c, "items", "image", "BLOB")
+    add_column(c, "items", "reasons", "TEXT NOT NULL DEFAULT ''")
     for name in TEXTS:
         c.execute(
             "INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)",

@@ -403,3 +403,25 @@ def test_an_empty_day_row_is_not_an_edition_on_the_pages(made):
     today = c.get("/").text
     assert "No edition yet" in today and "Last edition" not in today
     assert "2026-12-10" not in c.get("/days").text
+
+
+def test_thumbs_down_takes_a_reason_from_the_list_only(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    assert 'value="-1:clickbait"' in c.get("/").text
+
+    def press(value):
+        v = db.one("SELECT version FROM items WHERE id = ?", ids[0])["version"]
+        return c.post(
+            f"/items/{ids[0]}/vote",
+            data={"vote": value, "version": v, "back": "/"},
+            headers=ORIGIN,
+            follow_redirects=False,
+        )
+
+    assert press("-1:clickbait").status_code == 303
+    assert db.one("SELECT vote, reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
+    assert "Thumbs down: clickbait" in c.get("/").text
+    assert press("-1:made up").status_code == 400
+    assert press("1:thin").status_code == 400
+    assert db.one("SELECT reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
