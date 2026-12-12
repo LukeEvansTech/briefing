@@ -486,3 +486,11 @@ def test_the_phone_reads_today_and_votes(made):
 def test_the_phone_is_told_when_there_is_no_edition(made):
     c, _db, _s = made
     assert c.get("/api/v1/today").json()["day"] is None
+
+
+def test_the_phone_is_told_both_the_kit_and_the_customer(made):
+    c, db, s = made
+    built(db, s)
+    db.run("UPDATE items SET kit = 'Widgetd 4', customer = 'Example Cloud' WHERE pick = 1")
+    lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
+    assert lead["about"] == "Widgetd 4 · Example Cloud"

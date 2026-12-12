@@ -38,7 +38,7 @@ def _item(i: dict, tag: str = "") -> dict:
         "at": api.iso(i["when"]),
         "line": i["line"] or None,
         "why": (i["why"] or None) if i["summary"] else None,  # the line already is the why
-        "about": i["kit"] or i["customer"] or None,
+        "about": " · ".join(x for x in (i["kit"], i["customer"]) if x) or None,
         "tag": tag or None,
         "also": [{"source": o["source_title"], "url": o["url"]} for o in i.get("also") or []],
     }
