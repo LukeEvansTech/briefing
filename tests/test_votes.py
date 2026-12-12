@@ -162,3 +162,13 @@ def test_a_reason_must_be_a_known_one_on_a_thumbs_down(db):
         except ValueError:
             continue
         raise AssertionError("accepted")
+
+
+def test_a_vote_given_as_off_topic_is_kept_under_its_new_name(db):
+    from briefing.db import migrate
+
+    _, (a, _, _) = setup(db)
+    db.run("UPDATE items SET vote = -1, reasons = 'off topic,thin' WHERE id = ?", a)
+    with db.tx() as c:
+        migrate(c)
+    assert db.one("SELECT reasons FROM items WHERE id = ?", a)["reasons"] == "not interested,thin"

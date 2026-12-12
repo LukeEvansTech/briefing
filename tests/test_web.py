@@ -445,7 +445,14 @@ def test_the_phone_reads_today_and_votes(made):
     built(db, s)
     today = c.get("/api/v1/today").json()
     assert today["day"] == db.one("SELECT day FROM days")["day"]
-    assert today["reasons"] == ["off topic", "old news", "thin", "clickbait", "repeat", "other"]
+    assert today["reasons"] == [
+        "not interested",
+        "old news",
+        "thin",
+        "clickbait",
+        "repeat",
+        "other",
+    ]
     assert today["groups"][0]["title"] == "Lead story"
     item = today["groups"][0]["items"][0]
     assert item["url"].startswith("https://") and item["vote"] == 0 and item["reasons"] == []

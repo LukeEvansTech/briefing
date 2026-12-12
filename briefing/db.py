@@ -108,6 +108,11 @@ def migrate(c: sqlite3.Connection) -> None:
     """Columns added after the first release go here, one ``add_column`` each."""
     add_column(c, "items", "image", "BLOB")
     add_column(c, "items", "reasons", "TEXT NOT NULL DEFAULT ''")
+    # "off topic" was renamed on the day it shipped; a vote given that day keeps its reason
+    c.execute(
+        "UPDATE items SET reasons = replace(reasons, 'off topic', 'not interested')"
+        " WHERE reasons LIKE '%off topic%'"
+    )
     for name in TEXTS:
         c.execute(
             "INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)",
