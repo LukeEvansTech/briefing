@@ -8,7 +8,8 @@ file holds what the code does not say.
   the sort model (`sort.py`). `edition.py` `run()` builds the day: candidates, story collapse,
   ranking with the write model, picks, article summaries, then the mail (`letter.py`, template
   `templates/mail.html`). Votes and what they teach: `votes.py`. Sources and the seed file:
-  `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`. Both model
+  `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`; the phone
+  app's JSON (today's edition and the vote, under `/api/v1`): `phone.py`. Both model
   prompts and the development model are in `models.py`. The scheduler, run ledgers, guard,
   page macros, Runs page, mail frame and metrics come from `fieldkit`; change them there.
 - Words: Source, Item (one entry a source carried), Story (items about the same event, one

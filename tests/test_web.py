@@ -438,3 +438,59 @@ def test_the_mail_link_opens_that_days_edition(made):
     assert f'href="/days/{day}"' in page and 'href="/days/2999-01-01"' not in page
     assert f'name="back" value="/?day={day}"' in page  # a vote comes back to the same edition
     assert 'href="/days/2999-01-01"' in c.get("/?day=1999-01-01").text  # unknown: the newest
+
+
+def test_the_phone_reads_today_and_votes(made):
+    c, db, s = made
+    built(db, s)
+    today = c.get("/api/v1/today").json()
+    assert today["day"] == db.one("SELECT day FROM days")["day"]
+    assert today["reasons"] == ["off topic", "old news", "thin", "clickbait", "repeat", "other"]
+    assert today["groups"][0]["title"] == "Lead story"
+    item = today["groups"][0]["items"][0]
+    assert item["url"].startswith("https://") and item["vote"] == 0 and item["reasons"] == []
+
+    def press(body):
+        return c.put(f"/api/v1/items/{item['id']}/vote", json=body, headers=ORIGIN)
+
+    # the phone sends no Origin header: the gateway has already checked its token
+    r = c.put(
+        f"/api/v1/items/{item['id']}/vote",
+        json={"vote": "down", "reason": "thin", "seen": item["version"]},
+    )
+    assert r.status_code == 200
+    assert r.json() == {
+        "id": item["id"],
+        "vote": -1,
+        "reasons": ["thin"],
+        "version": item["version"] + 1,
+    }
+    stale = press({"vote": "up", "seen": item["version"]})
+    assert stale.status_code == 409 and stale.json()["current"] == item["version"] + 1
+    for bad in (
+        {"vote": "down", "reason": "made up", "seen": item["version"] + 1},
+        {"vote": "up", "reason": "thin", "seen": item["version"] + 1},
+        {"vote": "sideways", "seen": item["version"] + 1},
+        {"vote": "up"},
+    ):
+        assert press(bad).status_code == 422, bad
+    assert (
+        c.put(
+            "/api/v1/items/999999/vote", json={"vote": "up", "seen": 1}, headers=ORIGIN
+        ).status_code
+        == 404
+    )
+    assert db.one("SELECT vote, reasons FROM items WHERE id = ?", item["id"])["reasons"] == "thin"
+
+
+def test_the_phone_is_told_when_there_is_no_edition(made):
+    c, _db, _s = made
+    assert c.get("/api/v1/today").json()["day"] is None
+
+
+def test_the_phone_is_told_both_the_kit_and_the_customer(made):
+    c, db, s = made
+    built(db, s)
+    db.run("UPDATE items SET kit = 'Widgetd 4', customer = 'Example Cloud' WHERE pick = 1")
+    lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
+    assert lead["about"] == "Widgetd 4 · Example Cloud"
