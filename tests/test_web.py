@@ -429,7 +429,12 @@ def test_thumbs_down_takes_a_reason_from_the_list_only(made):
 
 def test_the_mail_link_opens_that_days_edition(made):
     c, db, s = made
-    day, _ = built(db, s)
+    _, ids = built(db, s)
+    day = db.one("SELECT day FROM days")["day"]
+    db.run("INSERT INTO days (day, built_at) VALUES ('2999-01-01', '2999-01-01T06:00:00Z')")
+    db.run("UPDATE items SET day = '2999-01-01' WHERE id = ?", ids[-1])  # a newer edition
+    assert 'href="/days/2999-01-01"' in c.get("/").text
     page = c.get(f"/?day={day}").text
-    assert "Lead story" in page and f'name="back" value="/?day={day}"' in page  # votes come back
-    assert c.get("/?day=1999-01-01").status_code == 200  # an unknown day falls back to the newest
+    assert f'href="/days/{day}"' in page and 'href="/days/2999-01-01"' not in page
+    assert f'name="back" value="/?day={day}"' in page  # a vote comes back to the same edition
+    assert 'href="/days/2999-01-01"' in c.get("/?day=1999-01-01").text  # unknown: the newest
