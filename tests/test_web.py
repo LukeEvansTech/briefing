@@ -403,3 +403,38 @@ def test_an_empty_day_row_is_not_an_edition_on_the_pages(made):
     today = c.get("/").text
     assert "No edition yet" in today and "Last edition" not in today
     assert "2026-12-10" not in c.get("/days").text
+
+
+def test_thumbs_down_takes_a_reason_from_the_list_only(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    assert 'value="-1:clickbait"' in c.get("/").text
+
+    def press(value):
+        v = db.one("SELECT version FROM items WHERE id = ?", ids[0])["version"]
+        return c.post(
+            f"/items/{ids[0]}/vote",
+            data={"vote": value, "version": v, "back": "/"},
+            headers=ORIGIN,
+            follow_redirects=False,
+        )
+
+    assert press("-1:clickbait").status_code == 303
+    assert db.one("SELECT vote, reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
+    assert "Thumbs down: clickbait" in c.get("/").text
+    assert press("-1:made up").status_code == 400
+    assert press("1:thin").status_code == 400
+    assert db.one("SELECT reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
+
+
+def test_the_mail_link_opens_that_days_edition(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    day = db.one("SELECT day FROM days")["day"]
+    db.run("INSERT INTO days (day, built_at) VALUES ('2999-01-01', '2999-01-01T06:00:00Z')")
+    db.run("UPDATE items SET day = '2999-01-01' WHERE id = ?", ids[-1])  # a newer edition
+    assert 'href="/days/2999-01-01"' in c.get("/").text
+    page = c.get(f"/?day={day}").text
+    assert f'href="/days/{day}"' in page and 'href="/days/2999-01-01"' not in page
+    assert f'name="back" value="/?day={day}"' in page  # a vote comes back to the same edition
+    assert 'href="/days/2999-01-01"' in c.get("/?day=1999-01-01").text  # unknown: the newest

@@ -132,3 +132,33 @@ def test_changing_a_source_begins_its_write_before_it_reads(db, monkeypatch):
     seen = statements(monkeypatch)
     sources.change(db, sid, 1, {"title": "New"})
     assert first_after_pragmas(seen) == "BEGIN IMMEDIATE"
+
+
+def test_a_reason_toggles_and_the_last_one_off_clears_the_vote(db):
+    sid, (a, _, _) = setup(db)
+
+    def state():
+        row = db.one("SELECT vote, reasons FROM items WHERE id = ?", a)
+        return row["vote"], row["reasons"]
+
+    votes.vote(db, a, 1, version(db, a))
+    votes.vote(db, a, -1, version(db, a), "thin")  # an up vote becomes a down with its reason
+    assert state() == (-1, "thin") and scores(db, sid) == (-1.0, -1.0)
+    votes.vote(db, a, -1, version(db, a), "clickbait")
+    assert state() == (-1, "thin,clickbait") and scores(db, sid) == (-1.0, -1.0)
+    votes.vote(db, a, -1, version(db, a), "thin")
+    votes.vote(db, a, -1, version(db, a), "clickbait")
+    assert state() == (0, "") and scores(db, sid) == (0.0, 0.0)
+    votes.vote(db, a, -1, version(db, a), "repeat")
+    votes.vote(db, a, 1, version(db, a))  # a thumbs up drops the reasons
+    assert state() == (1, "")
+
+
+def test_a_reason_must_be_a_known_one_on_a_thumbs_down(db):
+    _, (a, _, _) = setup(db)
+    for pressed, reason in ((-1, "<script>"), (1, "thin")):
+        try:
+            votes.vote(db, a, pressed, version(db, a), reason)
+        except ValueError:
+            continue
+        raise AssertionError("accepted")

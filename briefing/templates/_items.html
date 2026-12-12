@@ -20,8 +20,15 @@
       <input type="hidden" name="back" value="{{ here }}">
       <button class="btn" type="submit" name="vote" value="1" aria-pressed="{{ 'true' if i.vote == 1 else 'false' }}"
         aria-label="{{ 'Clear thumbs up' if i.vote == 1 else 'Thumbs up' }}: {{ i.title }}">Thumbs up</button>
-      <button class="btn" type="submit" name="vote" value="-1" aria-pressed="{{ 'true' if i.vote == -1 else 'false' }}"
-        aria-label="{{ 'Clear thumbs down' if i.vote == -1 else 'Thumbs down' }}: {{ i.title }}">Thumbs down</button>
+      {%- set mine = i.reasons.split(",") if i.vote == -1 and i.reasons else [] %}
+      {% call p.fold("Thumbs down: " ~ mine | join(", ") if mine else "Thumbs down", button=true, pressed=i.vote == -1, aria_label="Thumbs down, with a reason: " ~ i.title) %}
+      <span class="acts wrap">
+        {%- for reason in reasons %}
+        <button class="btn" type="submit" name="vote" value="-1:{{ reason }}" aria-pressed="{{ 'true' if reason in mine else 'false' }}">{{ reason }}</button>
+        {%- endfor %}
+        {%- if i.vote == -1 and not mine %}<button class="btn" type="submit" name="vote" value="-1">Clear thumbs down</button>{% endif %}
+      </span>
+      {% endcall %}
       {%- if day_link and i.day %}<a class="btn" href="/days/{{ i.day }}?item={{ i.id }}">{{ (i.day | dayname) }}</a>{% endif %}
     </form>
   </div>
