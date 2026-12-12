@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from fastapi import Body
+from fastapi import Body, Response
 from fieldkit import api
 from fieldkit.db import DB
 
@@ -40,6 +40,9 @@ def _item(i: dict, tag: str = "") -> dict:
         "why": (i["why"] or None) if i["summary"] else None,  # the line already is the why
         "about": " · ".join(x for x in (i["kit"], i["customer"]) if x) or None,
         "tag": tag or None,
+        # a pick's picture, as the mail carries it: wide for the lead, a thumbnail for the rest
+        "picture": f"{api.PREFIX}/items/{i['id']}/picture" if i.get("image") else None,
+        "lead": bool(i.get("lead")),
         "also": [{"source": o["source_title"], "url": o["url"]} for o in i.get("also") or []],
     }
 
@@ -73,6 +76,17 @@ def mount(app: Any, db: DB) -> None:
     @app.get(f"{api.PREFIX}/today")
     def _today() -> dict:
         return today(db)
+
+    @app.get(f"{api.PREFIX}/items/{{item_id}}/picture")
+    def _picture(item_id: int) -> Response:
+        row = db.one("SELECT image FROM items WHERE id = ?", item_id)
+        if row is None or not row["image"]:
+            raise api.Problem(404, "No picture for this item.")
+        return Response(  # the stored JPEG; private: it sits behind the sign-in
+            row["image"],
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
 
     @app.put(f"{api.PREFIX}/items/{{item_id}}/vote")
     def _press(item_id: int, body: dict = Body(...)) -> dict:

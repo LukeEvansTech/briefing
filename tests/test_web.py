@@ -498,6 +498,21 @@ def test_the_phone_reads_today_and_votes(made):
     assert db.one("SELECT vote, reasons FROM items WHERE id = ?", item["id"])["reasons"] == "thin"
 
 
+def test_the_phone_is_given_a_picks_picture(made):
+    c, db, s = made
+    built(db, s)
+    lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
+    assert lead["lead"] is True and lead["picture"] is None  # no picture was stored
+    assert c.get(f"/api/v1/items/{lead['id']}/picture").status_code == 404
+    db.run("UPDATE items SET image = ? WHERE id = ?", b"\xff\xd8jpeg", lead["id"])
+    lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
+    assert lead["picture"] == f"/api/v1/items/{lead['id']}/picture"
+    got = c.get(lead["picture"])
+    assert got.content == b"\xff\xd8jpeg" and got.headers["content-type"] == "image/jpeg"
+    assert got.headers["cache-control"].startswith("private")
+    assert c.get("/api/v1/items/999999/picture").status_code == 404
+
+
 def test_the_phone_is_told_when_there_is_no_edition(made):
     c, _db, _s = made
     assert c.get("/api/v1/today").json()["day"] is None
