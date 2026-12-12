@@ -44,6 +44,7 @@ NOTES = {
     "added": ("ok", "Source added."),
     "deleted": ("ok", "Source removed."),
 }
+WAYS = {"good": 1, "bad": -1}
 RUN_CODES = {
     "started": ("ok", "Started."),
     "busy": ("warn", "That job is already running."),
@@ -173,11 +174,14 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         return page(request, "search.html", "today", q=q, **found)
 
     @app.post("/items/{item_id}/vote")
-    def vote(item_id: int, vote: str = Form(...), version: int = Form(...), back: str = Form("/")):
-        way, _, reason = vote.partition(":")
-        if way not in ("1", "-1") or (reason and (way != "-1" or reason not in votes.REASONS)):
+    def vote(
+        item_id: int, rating: str = Form(...), version: int = Form(...), back: str = Form("/")
+    ):
+        # what fieldkit's rating buttons post: good, bad or bad:<reason>
+        way, _, reason = rating.partition(":")
+        if way not in WAYS or (reason and (way != "bad" or reason not in votes.REASONS)):
             raise HTTPException(400, "A vote is up or down, and a thumbs down may carry a reason.")
-        said = votes.vote(db, item_id, int(way), version, reason)
+        said = votes.vote(db, item_id, WAYS[way], version, reason)
         if said == "missing":
             raise pages.not_found("No such item.", "Open Today", "/")
         return redirect(back_to(back), said, f"#item-{item_id}")
