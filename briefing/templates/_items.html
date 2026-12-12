@@ -15,22 +15,19 @@
     {%- if tag %}<p>{{ p.badge(tag, "bad") }}</p>{% endif %}
     {%- if i.summary %}<p>{{ i.summary }}</p>{% endif %}
     {%- if i.why %}<p class="muted small">{{ i.why }}</p>{% elif not i.summary and i.text %}<p class="muted small">{{ i.line }}</p>{% endif %}
-    <form class="row" method="post" action="/items/{{ i.id }}/vote">
-      <input type="hidden" name="version" value="{{ i.version }}">
-      <input type="hidden" name="back" value="{{ here }}">
-      <button class="btn" type="submit" name="vote" value="1" aria-pressed="{{ 'true' if i.vote == 1 else 'false' }}"
-        aria-label="{{ 'Clear thumbs up' if i.vote == 1 else 'Thumbs up' }}: {{ i.title }}">Thumbs up</button>
-      {%- set mine = i.reasons.split(",") if i.vote == -1 and i.reasons else [] %}
-      {% call p.fold("Thumbs down: " ~ mine | join(", ") if mine else "Thumbs down", button=true, pressed=i.vote == -1, aria_label="Thumbs down, with a reason: " ~ i.title) %}
-      <span class="acts wrap">
-        {%- for reason in reasons %}
-        <button class="btn" type="submit" name="vote" value="-1:{{ reason }}" aria-pressed="{{ 'true' if reason in mine else 'false' }}">{{ reason }}</button>
-        {%- endfor %}
-        {%- if i.vote == -1 and not mine %}<button class="btn" type="submit" name="vote" value="-1">Clear thumbs down</button>{% endif %}
-      </span>
-      {% endcall %}
+    {#- the group names the story, so a screen reader says which one each thumb is for -#}
+    <div class="row" role="group" aria-label="Vote on: {{ i.title }}">
+      {{ p.rating("/items/" ~ i.id ~ "/vote", {1: "good", -1: "bad"}.get(i.vote, ""), reasons, i.reasons.split(","), fields={"version": i.version, "back": here}, thumbs=true) }}
+      {#- a thumbs down with no reason (the API allows one) has no reason to press again -#}
+      {%- if i.vote == -1 and not i.reasons %}
+      <form method="post" action="/items/{{ i.id }}/vote">
+        <input type="hidden" name="version" value="{{ i.version }}">
+        <input type="hidden" name="back" value="{{ here }}">
+        <button class="btn" type="submit" name="rating" value="bad">Clear thumbs down</button>
+      </form>
+      {%- endif %}
       {%- if day_link and i.day %}<a class="btn" href="/days/{{ i.day }}?item={{ i.id }}">{{ (i.day | dayname) }}</a>{% endif %}
-    </form>
+    </div>
   </div>
 </div>
 {%- endmacro -%}

@@ -73,7 +73,7 @@ def test_cross_site_write_refused(made):
     _, ids = built(db, s)
     r = c.post(
         f"/items/{ids[0]}/vote",
-        data={"vote": 1, "version": 1},
+        data={"rating": "good", "version": 1},
         headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
     )
     assert r.status_code == 403
@@ -86,7 +86,7 @@ def test_vote_form_and_stale_form(made):
     v = db.one("SELECT version FROM items WHERE id = ?", ids[0])["version"]
     r = c.post(
         f"/items/{ids[0]}/vote",
-        data={"vote": 1, "version": v, "back": "/"},
+        data={"rating": "good", "version": v, "back": "/"},
         headers=ORIGIN,
         follow_redirects=False,
     )
@@ -94,7 +94,7 @@ def test_vote_form_and_stale_form(made):
     assert 'aria-pressed="true"' in c.get("/").text
     r = c.post(
         f"/items/{ids[0]}/vote",
-        data={"vote": -1, "version": v, "back": "https://evil.example/"},
+        data={"rating": "bad", "version": v, "back": "https://evil.example/"},
         headers=ORIGIN,
         follow_redirects=False,
     )
@@ -408,22 +408,30 @@ def test_an_empty_day_row_is_not_an_edition_on_the_pages(made):
 def test_thumbs_down_takes_a_reason_from_the_list_only(made):
     c, db, s = made
     _, ids = built(db, s)
-    assert 'value="-1:clickbait"' in c.get("/").text
+    assert 'value="bad:clickbait"' in c.get("/").text
+    assert '<div class="row" role="group" aria-label="Vote on: ' in c.get("/").text
 
     def press(value):
         v = db.one("SELECT version FROM items WHERE id = ?", ids[0])["version"]
         return c.post(
             f"/items/{ids[0]}/vote",
-            data={"vote": value, "version": v, "back": "/"},
+            data={"rating": value, "version": v, "back": "/"},
             headers=ORIGIN,
             follow_redirects=False,
         )
 
-    assert press("-1:clickbait").status_code == 303
+    assert press("bad:clickbait").status_code == 303
     assert db.one("SELECT vote, reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
-    assert "Thumbs down: clickbait" in c.get("/").text
-    assert press("-1:made up").status_code == 400
-    assert press("1:thin").status_code == 400
+    assert "Thumbs down: clickbait. Change the reasons" in c.get("/").text
+    assert press("bad:made up").status_code == 400
+    # a thumbs down with no reason can still be cleared from the page
+    db.run("UPDATE items SET reasons = '' WHERE id = ?", ids[0])
+    assert 'value="bad">Clear thumbs down</button>' in c.get("/").text
+    assert press("bad").status_code == 303
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 0
+    assert "Clear thumbs down" not in c.get("/").text
+    assert press("bad:clickbait").status_code == 303
+    assert press("good:thin").status_code == 400
     assert db.one("SELECT reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
 
 
