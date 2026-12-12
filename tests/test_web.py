@@ -442,7 +442,7 @@ def test_the_mail_link_opens_that_days_edition(made):
 
 def test_the_phone_reads_today_and_votes(made):
     c, db, s = made
-    _, ids = built(db, s)
+    built(db, s)
     today = c.get("/api/v1/today").json()
     assert today["day"] == db.one("SELECT day FROM days")["day"]
     assert today["reasons"] == ["off topic", "old news", "thin", "clickbait", "repeat", "other"]
