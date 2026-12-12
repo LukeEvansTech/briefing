@@ -425,3 +425,11 @@ def test_thumbs_down_takes_a_reason_from_the_list_only(made):
     assert press("-1:made up").status_code == 400
     assert press("1:thin").status_code == 400
     assert db.one("SELECT reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
+
+
+def test_the_mail_link_opens_that_days_edition(made):
+    c, db, s = made
+    day, _ = built(db, s)
+    page = c.get(f"/?day={day}").text
+    assert "Lead story" in page and f'name="back" value="/?day={day}"' in page  # votes come back
+    assert c.get("/?day=1999-01-01").status_code == 200  # an unknown day falls back to the newest

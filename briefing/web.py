@@ -138,8 +138,12 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         return tpl.TemplateResponse(request, name, {**base, **ctx})
 
     @app.get("/", response_class=HTMLResponse)
-    def today(request: Request):
-        newest = db.one(f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1")
+    def today(request: Request, day: str = ""):
+        # ?day= is the mail's link: that edition as mailed, so every mailed story can be voted on
+        asked = db.one("SELECT * FROM days WHERE day = ?", day) if DAY.fullmatch(day) else None
+        newest = asked or db.one(
+            f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1"
+        )
         found = letter.content(db, newest["day"]) if newest else None
         return page(request, "today.html", "today", day=newest, page=found)
 

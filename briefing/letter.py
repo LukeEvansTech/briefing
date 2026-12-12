@@ -165,7 +165,7 @@ def render(s: Settings, page: dict, photos: mail.Photos | None = None) -> tuple[
         "subject": subject,
         "date": f"{when:%a} {when.day} {when:%b %Y}",
         "day_link": s.common.link(f"/days/{page['day']}"),
-        "today_link": s.common.link(f"/days/{page['day']}?picks=1"),  # this day's picks, to vote on
+        "today_link": s.common.link(f"/?day={page['day']}"),  # this edition as mailed, to vote on
     }
     html = ENV.get_template("mail.html").render(**ctx)
     lines = [subject, f"Open today's edition to vote: {ctx['today_link']}", ""]
