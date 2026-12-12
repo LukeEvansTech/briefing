@@ -15,7 +15,6 @@ from fieldkit.runs import now
 
 from .db import clamp, write
 
-
 # Why a story was not wanted. The page offers these under Thumbs down; the ranking model sees them.
 REASONS = ("off topic", "old news", "thin", "clickbait", "repeat", "other")
 
