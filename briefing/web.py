@@ -17,7 +17,7 @@ from fieldkit import api, design, guard, metrics, pages, runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
-from . import edition, fetch, letter, sources, view, votes
+from . import edition, fetch, letter, phone, sources, view, votes
 from .config import SECTIONS, Settings
 from .db import EDITION, EDITION_LOCK, FETCH, FETCH_LOCK, open_db
 
@@ -367,6 +367,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         items=ITEMS,
         alive=lambda _row: runs.busy(db, FETCH_LOCK),
     )
+    phone.mount(app, db)
     pages.errors(app, tpl, version=s.common.version)
 
     if start_scheduler and s.scheduler:
