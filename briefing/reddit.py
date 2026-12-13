@@ -95,7 +95,7 @@ WIDE = 640  # the width the mail shows a picture at
 
 def picture(d: dict) -> str:
     """The https address of a post's picture, or '': its preview at the first size at least
-    ``WIDE`` across (the full one when none is), else the first picture of its gallery."""
+    ``WIDE`` across (the full one when none is), else the picture its gallery opens with."""
     found: list[Any] = []
     preview = d.get("preview")
     images = preview.get("images") if isinstance(preview, dict) else None
@@ -105,10 +105,13 @@ def picture(d: dict) -> str:
         found += [r for r in sizes if isinstance(r, dict)] if isinstance(sizes, list) else []
         found.append(first.get("source"))
     media = d.get("media_metadata")
-    for m in media.values() if isinstance(media, dict) else []:
+    gallery = d.get("gallery_data")
+    order = gallery.get("items") if isinstance(gallery, dict) else None
+    opener = order[0] if isinstance(order, list) and order else None
+    if isinstance(media, dict) and isinstance(opener, dict):  # the author's order, not the dict's
+        m = media.get(opener.get("media_id"))
         s = m.get("s") if isinstance(m, dict) else None
         found.append({"url": s.get("u"), "width": s.get("x")} if isinstance(s, dict) else None)
-        break
     sized = [
         (f["width"] if isinstance(f.get("width"), int) else 0, web_link(f["url"]))
         for f in found

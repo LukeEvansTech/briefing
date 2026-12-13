@@ -75,8 +75,10 @@ def test_a_posts_picture_is_its_preview_at_mail_width_or_its_gallerys_first():
     assert reddit.picture(post) == "https://preview.example/mid.jpg?s=1&w=640"
     small = {"preview": {"images": [{"source": size(400, "full"), "resolutions": sizes[:1]}]}}
     assert reddit.picture(small) == "https://preview.example/full.jpg?s=1&w=400"
-    gallery = {"media_metadata": {"a": {"s": {"u": "https://i.example/a.jpg", "x": 800}}}}
-    assert reddit.picture(gallery) == "https://i.example/a.jpg"
+    shots = {n: {"s": {"u": f"https://i.example/{n}.jpg", "x": 800}} for n in ("a", "b")}
+    gallery = {"media_metadata": shots, "gallery_data": {"items": [{"media_id": "b"}]}}
+    assert reddit.picture(gallery) == "https://i.example/b.jpg"  # the one it opens with
+    assert reddit.picture({"media_metadata": shots}) == ""  # no order given: no guess
     # not https, not an address, or no picture at all: nothing
     for bad in (
         {
@@ -85,7 +87,7 @@ def test_a_posts_picture_is_its_preview_at_mail_width_or_its_gallerys_first():
             }
         },
         {"preview": {"images": [{"source": {"url": "javascript:alert(1)", "width": 900}}]}},
-        {"preview": "no", "media_metadata": ["no"]},
+        {"preview": "no", "media_metadata": ["no"], "gallery_data": {"items": ["no"]}},
         {},
     ):
         assert reddit.picture(bad) == ""
