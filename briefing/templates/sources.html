@@ -40,11 +40,12 @@
         {{ p.text("limit", "Top posts a day" if s.kind == "reddit" else "Limit", s.limit_n, type="number", min=1, max=100) }}
         <button class="btn" type="submit">Save</button>
       </form>
-      <details class="fold"><summary>Remove…</summary><div class="body">
+      {%- call p.fold("Remove…") %}
         <form class="inline" method="post" action="/sources/{{ s.id }}/delete">
           <input type="hidden" name="version" value="{{ s.version }}">
           <button class="btn danger" type="submit">Remove {{ s.title }} and its items</button>
-        </form></div></details>
+        </form>
+      {%- endcall %}
       {%- endcall %}
     </td>
   </tr>

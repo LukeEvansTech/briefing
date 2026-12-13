@@ -1,13 +1,18 @@
 """Pages, forms and the host guard."""
 
 import json
+import os
+import re
+from dataclasses import replace
+from pathlib import Path
 
-from briefing import edition, sources, view
+from briefing import edition, letter, sources, view
 
 from . import data
 from .conftest import HOST
 
 ORIGIN = {"Origin": f"https://{HOST}"}
+FIXTURES = Path(__file__).parent / "fixtures" / "phone"
 
 
 def built(db, settings):
@@ -39,6 +44,7 @@ def test_pages_answer(made):
         "/profile",
         "/runs",
         "/runs/editions",
+        "/notifications",
         "/search?q=story",
         "/health",
         "/metrics",
@@ -478,6 +484,7 @@ def test_the_phone_reads_today_and_votes(made):
         "id": item["id"],
         "vote": -1,
         "reasons": ["thin"],
+        "reasons_line": "thin",
         "version": item["version"] + 1,
     }
     stale = press({"vote": "up", "seen": item["version"]})
@@ -545,3 +552,47 @@ def test_a_phone_registers_for_notifications_and_leaves(made):
         "per_page": 50,
         "total": 0,
     }
+
+
+def test_the_phone_fixtures_are_the_routes_answers(made):
+    """``tests/fixtures/phone/*.json`` are this app's exact answers to invented stories; the
+    phone app decodes copies of them. After a deliberate change:
+    ``FIXTURES=write python -m pytest tests/test_web.py``."""
+    c, db, s = made
+    _, ids = built(db, s)
+    db.run("UPDATE items SET kit = 'Widgetd 4' WHERE id = ?", ids[0])
+    db.run("INSERT INTO days (day, built_at) VALUES ('2999-01-01', '2999-01-01T06:00:00Z')")
+    db.run("UPDATE items SET day = '2999-01-01'")  # a fixed day, whenever the test runs
+    today = c.get("/api/v1/today")
+    lead = today.json()["groups"][0]["items"][0]
+    voted = c.put(
+        f"/api/v1/items/{lead['id']}/vote",
+        json={"vote": "down", "reason": "thin", "seen": lead["version"]},
+    )
+    for name, got in (("today", today), ("voted", voted)):
+        assert got.status_code == 200, name
+        text = json.dumps(got.json(), indent=2) + "\n"
+        text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "2026-01-02T08:00:00Z", text)
+        path = FIXTURES / f"{name}.json"
+        if os.environ.get("FIXTURES") == "write":
+            path.write_text(text, encoding="utf-8")
+        # compared as values: the files are laid out by the formatter
+        assert json.loads(text) == json.loads(path.read_text(encoding="utf-8")), name
+
+
+def test_a_sent_mail_is_in_the_notification_history(made):
+    c, db, s = made
+    built(db, s)
+    day = db.one("SELECT day FROM days")["day"]
+    mail = {"smtp_host": "smtp.example.test", "mail_from": "a@example.test"}
+    on = replace(s, common=replace(s.common, mail_to="b@example.test", **mail))
+    assert letter.deliver(db, on, day, send=lambda *a: "sent") == "sent"
+    kept = c.get("/api/v1/notifications").json()["items"]
+    assert len(kept) == 1 and kept[0]["title"].startswith("Briefing")
+    assert kept[0]["title"] in c.get("/notifications").text
+
+
+def test_each_runs_page_has_the_shared_button_for_its_own_job(made):
+    c, _db, _s = made
+    assert 'action="/runs/now"' in c.get("/runs").text
+    assert 'action="/runs/editions/now"' in c.get("/runs/editions").text

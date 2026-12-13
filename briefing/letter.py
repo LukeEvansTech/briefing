@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fieldkit import design, mail, runs
+from fieldkit import design, mail, notify, runs
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -215,6 +215,7 @@ def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
             photos,
             "Briefing",
         )
+        notify.keep(db, subject, "", state, link=c.link(f"/?day={day}"))  # in the history too
     db.run(
         "UPDATE days SET mail_state = ?,"
         " mailed_at = CASE WHEN ? = 'sent' THEN ? ELSE mailed_at END WHERE day = ?",
