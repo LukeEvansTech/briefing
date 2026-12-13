@@ -524,3 +524,24 @@ def test_the_phone_is_told_both_the_kit_and_the_customer(made):
     db.run("UPDATE items SET kit = 'Widgetd 4', customer = 'Example Cloud' WHERE pick = 1")
     lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
     assert lead["about"] == "Widgetd 4 · Example Cloud"
+
+
+def test_a_phone_registers_for_notifications_and_leaves(made):
+    c, db, _s = made
+    token = "ab" * 32
+    count = "SELECT COUNT(*) AS n FROM fk_devices WHERE token = ?"
+    r = c.put(f"/api/v1/devices/{token}", json={"environment": "production"})
+    assert r.status_code == 204
+    assert db.one(count, token)["n"] == 1
+    assert c.delete(f"/api/v1/devices/{token}").status_code == 204
+    assert db.one(count, token)["n"] == 0
+    r = c.put("/api/v1/devices/not-a-token", json={"environment": "production"})
+    assert r.status_code == 400
+    assert list(r.json()) == ["error"]
+    assert c.get("/api/v1/notifications").json() == {
+        "items": [],
+        "page": 1,
+        "pages": 1,
+        "per_page": 50,
+        "total": 0,
+    }
