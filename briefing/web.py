@@ -360,7 +360,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         tz=tz,
         lock=(FETCH_LOCK, EDITION_LOCK),
     )
-    # api.mount adds the phone's device routes and the history; this app sends no push yet.
+    # api.mount adds the phone's device routes and the history of what was sent.
     api.mount(
         app,
         name=APP,

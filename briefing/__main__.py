@@ -1,4 +1,5 @@
-"""Command line: ``python -m briefing serve | fetch | sort | edition | mail | seed``."""
+"""Command line: ``python -m briefing serve | fetch | sort | edition | mail | seed |
+push-test``."""
 
 from __future__ import annotations
 
@@ -6,6 +7,8 @@ import argparse
 import logging
 import sys
 from pathlib import Path
+
+from fieldkit import push
 
 from . import config, edition, fetch, letter, sources
 from .db import open_db
@@ -28,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
     e.add_argument("--dry-run", action="store_true", help="rank and list the picks, write nothing")
     m = sub.add_parser("mail", help="send a day's mail again")
     m.add_argument("--day", type=edition.valid_day, required=True)
+    sub.add_parser("push-test", help="one test alert to every phone signed up for alerts")
     sd = sub.add_parser("seed", help="import sources and texts from a JSON file")
     sd.add_argument("file", type=Path)
     sd.add_argument("--replace", action="store_true", help="overwrite profile, kit and customer")
@@ -55,6 +59,9 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
         row = db.one("SELECT status FROM fetch_runs WHERE id = ?", run_id)
         print(f"fetch run {run_id}: {row['status']}")
         return 1 if row["status"] == "failed" else 0  # partial is a normal day: a dead feed
+    if args.cmd == "push-test":
+        print(push.report(push.test(db, s.common)))
+        return 0
     if args.cmd == "sort":
         if not s.llm_on:
             print("no model configured (BRIEFING_LLM_URL)")

@@ -8,6 +8,7 @@ is an item's own stored address or a page of this app: nothing a model wrote is 
 from __future__ import annotations
 
 import datetime as dt
+import io
 import json
 import re
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import Any
 from fieldkit import design, mail, notify, runs
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from PIL import Image
 
 from .config import LABELS, SLUGS, Settings
 
@@ -135,6 +137,7 @@ def content(db: DB, day: str) -> dict:
     for i in ([lead] if lead else []) + customers + kit + rest:
         # the other reports of the story, as stored links with their source's name
         i["also"] = [o for o in reports.get(i["story"] or "", []) if o["id"] != i["id"]]
+        i["small"] = small(i.get("image"))
     total = db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"]
     return {
         "day": day,
@@ -145,6 +148,19 @@ def content(db: DB, day: str) -> dict:
         "rest": total - shown,
         "total": total,
     }
+
+
+WIDE = 1200  # a stored picture's longest side: the mail's 558px column on a 2x screen
+SMALL = 400  # narrower than this, a picture is shown at its own size, never stretched
+
+
+def small(jpeg: bytes | None) -> int:
+    """The width of a stored picture too narrow to fill the column, or 0 for any other."""
+    try:
+        width = Image.open(io.BytesIO(jpeg)).size[0] if jpeg else 0
+    except (OSError, ValueError):
+        return 0
+    return width if width < SMALL else 0
 
 
 def render(s: Settings, page: dict, photos: mail.Photos | None = None) -> tuple[str, str, str]:
