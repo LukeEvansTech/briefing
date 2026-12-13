@@ -19,19 +19,27 @@
   </td>
 </tr>
 {%- endmacro -%}
+{#- A group's heading, in the app's colour, after a band of the page's ground: each group
+  reads as its own block and the mail is not one unbroken column. -#}
+{%- macro section(text) -%}
+<tr><td class="fk-paper" style="height:20px;line-height:20px;font-size:0;background:{{ d.light.paper }}">&nbsp;</td></tr>
+<tr>
+  <td class="fk-link" style="padding:20px 20px 0;font-size:18px;font-weight:700;color:{{ d.light.accent }}">{{ text }}</td>
+</tr>
+{%- endmacro -%}
 {% call m.frame(d, subject, lead.title if lead else "Today's briefing", "", date) %}
   {{ m.end(d, [], today_link, "Open today's edition to vote") }}
-  {% if lead %}{{ m.section(d, "Lead story") }}{{ story(lead, big=true) }}{% endif %}
+  {% if lead %}{{ section("Lead story") }}{{ story(lead, big=true) }}{% endif %}
   {% if customers %}
-  {{ m.section(d, "For your customers") }}
+  {{ section("For your customers") }}
   {% for i in customers %}{{ story(i, about=i.customer) }}{% endfor %}
   {% endif %}
   {% if kit %}
-  {{ m.section(d, "Affects your kit") }}
+  {{ section("Affects your kit") }}
   {% for i in kit %}{{ story(i, tag="Would have alerted" if i.urgent else "", about=i.kit) }}{% endfor %}
   {% endif %}
   {% for slug, label, members in sections %}
-  {{ m.section(d, label) }}
+  {{ section(label) }}
   {% for i in members %}{{ story(i) }}{% endfor %}
   {% endfor %}
   {{ m.end(d, [rest ~ " more " ~ ("item" if rest == 1 else "items") ~ " on the day page."], day_link, "Open the day") }}
