@@ -319,24 +319,44 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         columns=[("Mail", "alerts")],
     )
 
-    def mail_vote(fields: dict) -> tuple[str, str, str]:
-        way = fields.get("vote")
-        if not fields.get("item", "").isdigit() or way not in ("up", "down"):
+    def mail_item(fields: dict) -> tuple[int, Any, str]:
+        if not fields.get("item", "").isdigit() or fields.get("vote") not in ("up", "down"):
             raise HTTPException(404, "No such item.")
         item_id = int(fields["item"])
         row = db.one("SELECT title, day FROM items WHERE id = ?", item_id)
-        said = "missing" if row is None else votes.set_vote(db, item_id, 1 if way == "up" else -1)
-        if said == "missing" or row is None:
+        if row is None:
+            raise HTTPException(404, "No such item.")
+        return item_id, row, f"/days/{row['day']}?item={item_id}" if row["day"] else "/"
+
+    def mail_vote(fields: dict) -> tuple[str, str, str, dict[str, str]]:
+        item_id, row, back = mail_item(fields)
+        way = fields["vote"]
+        said, state = votes.set_vote(db, item_id, 1 if way == "up" else -1)
+        if said == "missing":
             raise HTTPException(404, "No such item.")
         if said != "saved":
             raise HTTPException(409, "This changed while it was being saved. Try again.")
-        back = f"/days/{row['day']}?item={item_id}" if row["day"] else "/"
-        return f"Thumbs {way}", f"{row['title']} has a thumbs {way}.", back
+        return f"Thumbs {way}", f"{row['title']} has a thumbs {way}.", back, state
 
-    # A thumb pressed in the mail: a signed link, recorded only when a person opens it. No
-    # Undo: the shared page cannot say what the press replaced, so the vote is changed on the
-    # story's own page, which the answer links to.
-    pages.mail_action(app, tpl, db=db, path=letter.VOTE, act=mail_vote)
+    def mail_undo(fields: dict) -> tuple[str, str, str]:
+        """Put back what this press replaced, only while nothing has changed since."""
+        item_id, row, back = mail_item(fields)
+        try:
+            was, version = int(fields["was"]), int(fields["version"])
+            said = votes.restore(
+                db, item_id, was, fields.get("reasons", ""), fields.get("at", ""), version
+            )
+        except (KeyError, ValueError) as error:
+            raise HTTPException(400, "This link is not one the app sent.") from error
+        if said == "missing":
+            raise HTTPException(404, "No such item.")
+        if said != "saved":
+            return "Not undone", f"{row['title']} has been voted on since.", back
+        return "Undone", f"{row['title']} is as it was before the press.", back
+
+    # A thumb pressed in the mail: a signed link, recorded only when a person opens it. Undo
+    # carries what the press replaced and the version it left, so it undoes that press only.
+    pages.mail_action(app, tpl, db=db, path=letter.VOTE, act=mail_vote, undo=mail_undo)
     pages.notifications_page(
         app,
         tpl,

@@ -1,48 +1,25 @@
 {#- The day's mail, on fieldkit's shared mail frame. Every href is an item's stored url or a
   page of this app (day_link); model text (why, summary) is escaped text, never a link. -#}
 {%- import "fieldkit_mail.html" as m -%}
-{%- macro story(i, big=false, tag="", about="") -%}
-<tr>
-  <td class="fk-rule" style="padding:16px 20px;border-bottom:1px solid {{ d.light.rule }}">
-    {%- set src = photos.src(i.id|string) %}
-    {#- no height is set, so a picture keeps its shape; a small one is never stretched -#}
-    {% if src %}<a href="{{ i.url }}"><img src="{{ src }}" width="{{ i.small or 558 }}" alt="" class="fk-well" style="display:block;{{ "max-width" if i.small else "width" }}:100%;margin-bottom:12px;border-radius:6px;background:{{ d.light.well }}" /></a>{% endif %}
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
-    <td valign="top">
-    <a href="{{ i.url }}" class="fk-ink" style="display:block;font-size:{{ '20px' if big else '16px' }};line-height:1.25;font-weight:{{ 700 if big else 600 }};text-decoration:none;color:{{ d.light.ink }}">{{ i.title }}</a>
-    <div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">{{ i.source_title }}{% if about %} · {{ about }}{% endif %}</div>
-    {% if i.also %}<div class="fk-muted" style="font-size:13px;color:{{ d.light.muted }}">Also reported by
-      {%- for o in i.also %} <a href="{{ o.url }}" class="fk-muted" style="color:{{ d.light.muted }}">{{ o.source_title }}</a>{{ "," if not loop.last }}{% endfor %}</div>{% endif %}
-    {% if tag %}<div class="fk-bad" style="font-size:13px;font-weight:600;color:{{ d.light.bad }}">{{ tag }}</div>{% endif %}
-    {% if i.line %}<div class="fk-ink" style="font-size:15px;margin-top:6px;color:{{ d.light.ink }}">{{ i.line }}</div>{% endif %}
-    {% if big and i.summary and i.why %}<div class="fk-muted" style="font-size:13px;margin-top:6px;color:{{ d.light.muted }}">{{ i.why }}</div>{% endif %}
-    {% if i.choices %}<div>{{ m.choice_links(d, i.choices) }}</div>{% endif %}
-    </td></tr></table>
-  </td>
-</tr>
-{%- endmacro -%}
-{#- A group's heading, in the app's colour, after a band of the page's ground: each group
-  reads as its own block and the mail is not one unbroken column. -#}
-{%- macro section(text) -%}
-<tr><td class="fk-paper" style="height:20px;line-height:20px;font-size:0;background:{{ d.light.paper }}">&nbsp;</td></tr>
-<tr>
-  <td class="fk-link" style="padding:20px 20px 0;font-size:18px;font-weight:700;color:{{ d.light.accent }}">{{ text }}
-    <div style="width:40px;height:3px;margin-top:8px;border-radius:2px;background:{{ d.light.accent }}"></div></td>
-</tr>
+{#- A story on the shared item: no height is set, so a picture keeps its shape, and a small
+  one (i.small) is drawn at its own width. -#}
+{%- macro story(i, tag="", about="") -%}
+{%- set also = [] %}{% for o in i.also %}{% set _ = also.append((o.source_title, o.url)) %}{% endfor -%}
+{{ m.item(d, i.title, i.url, photos.src(i.id|string), facts=i.source_title ~ (" · " ~ about if about else ""), button="", status=tag, tone="bad", big=true, text=i.line, choices=i.choices or [], photo_width=i.small or none, also=also) }}
 {%- endmacro -%}
 {% call m.frame(d, subject, lead.title if lead else "Today's briefing", "", date) %}
   {{ m.end(d, [], today_link, "Open today's edition to vote") }}
-  {% if lead %}{{ section("Lead story") }}{{ story(lead, big=true) }}{% endif %}
+  {% if lead %}{{ m.section(d, "Lead story") }}{% if lead.summary and lead.why %}{{ m.note(d, lead.why) }}{% endif %}{{ story(lead) }}{% endif %}
   {% if customers %}
-  {{ section("For your customers") }}
+  {{ m.section(d, "For your customers") }}
   {% for i in customers %}{{ story(i, about=i.customer) }}{% endfor %}
   {% endif %}
   {% if kit %}
-  {{ section("Affects your kit") }}
+  {{ m.section(d, "Affects your kit") }}
   {% for i in kit %}{{ story(i, tag="Would have alerted" if i.urgent else "", about=i.kit) }}{% endfor %}
   {% endif %}
   {% for slug, label, members in sections %}
-  {{ section(label) }}
+  {{ m.section(d, label) }}
   {% for i in members %}{{ story(i) }}{% endfor %}
   {% endfor %}
   {{ m.end(d, [rest ~ " more " ~ ("item" if rest == 1 else "items") ~ " on the day page."], day_link, "Open the day") }}
