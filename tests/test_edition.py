@@ -303,7 +303,7 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db,
     )
     edition.run(db, s, mail=False, model=model, read=read)
     day = db.one("SELECT day FROM days")["day"]
-    assert sides == [640, 200, 200]  # the lead's is the big one
+    assert sides == [640, 640, 640]  # every picture is full width in the mail
     kept = [r["image"][:3] for r in db.all("SELECT image FROM items WHERE pick = 1")]
     assert kept == [b"\xff\xd8\xff"] * 3  # each stored as a JPEG
     sent = []
