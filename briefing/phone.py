@@ -40,7 +40,7 @@ def _item(i: dict, tag: str = "") -> dict:
         "why": (i["why"] or None) if i["summary"] else None,  # the line already is the why
         "about": " · ".join(x for x in (i["kit"], i["customer"]) if x) or None,
         "tag": tag or None,
-        # a pick's picture, as the mail carries it: wide for the lead, a thumbnail for the rest
+        # a pick's picture, as the mail carries it
         "picture": f"{api.PREFIX}/items/{i['id']}/picture" if i.get("image") else None,
         "lead": bool(i.get("lead")),
         "also": [{"source": o["source_title"], "url": o["url"]} for o in i.get("also") or []],
