@@ -615,3 +615,34 @@ def test_each_runs_page_has_the_shared_button_for_its_own_job(made):
     c, _db, _s = made
     assert 'action="/runs/now"' in c.get("/runs").text
     assert 'action="/runs/editions/now"' in c.get("/runs/editions").text
+
+
+def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    page = letter.content(db, db.one("SELECT day FROM days")["day"])
+    _subject, html, _text = letter.render(s, page, db=db)
+    assert html.count(">Thumbs up</a>") == html.count(">Thumbs down</a>") == 3
+    up = page["lead"]["choices"][0][1]
+    link = up[up.index("/mail/vote") :]
+    press = {"sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate"}
+    press |= {"sec-fetch-dest": "document", "sec-fetch-user": "?1"}
+
+    def vote():
+        return db.one("SELECT vote, version FROM items WHERE id = ?", ids[0])
+
+    # a prefetch, or a client that says nothing, is shown the button and records nothing
+    for said in ({}, {**press, "sec-purpose": "prefetch"}):
+        assert c.get(link, headers=said).status_code == 200 and vote()["vote"] == 0
+    assert c.get(link.replace("vote=up", "vote=down"), headers=press).status_code == 400  # not ours
+    assert vote()["vote"] == 0
+    done = c.get(link, headers=press)
+    assert done.status_code == 200 and "has a thumbs up" in done.text and vote()["vote"] == 1
+    version = vote()["version"]
+    assert c.get(link, headers=press).status_code == 200  # pressed again: it sets, never toggles
+    assert (vote()["vote"], vote()["version"]) == (1, version)
+    fields = dict(x.split("=") for x in link.split("?")[1].split("&"))
+    elsewhere = {"Origin": "https://elsewhere.example", "sec-fetch-site": "cross-site"}
+    assert c.post("/mail/vote", data=fields, headers=elsewhere).status_code == 403
+    # no Undo from the mail: the page links to the story, where the vote is changed
+    assert 'name="undo"' not in done.text and f"/days/{page['day']}?item={ids[0]}" in done.text

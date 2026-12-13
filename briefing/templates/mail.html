@@ -16,6 +16,7 @@
     {% if tag %}<div class="fk-bad" style="font-size:13px;font-weight:600;color:{{ d.light.bad }}">{{ tag }}</div>{% endif %}
     {% if i.line %}<div class="fk-ink" style="font-size:15px;margin-top:6px;color:{{ d.light.ink }}">{{ i.line }}</div>{% endif %}
     {% if big and i.summary and i.why %}<div class="fk-muted" style="font-size:13px;margin-top:6px;color:{{ d.light.muted }}">{{ i.why }}</div>{% endif %}
+    {% if i.choices %}<div>{{ m.choice_links(d, i.choices) }}</div>{% endif %}
     </td></tr></table>
   </td>
 </tr>

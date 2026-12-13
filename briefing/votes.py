@@ -59,6 +59,23 @@ def vote(db: DB, item_id: int, pressed: int, version: int, reason: str = "") -> 
     return "saved"
 
 
+def set_vote(db: DB, item_id: int, wanted: int) -> str:
+    """Make an item's vote ``wanted`` (1 or -1), for a link pressed in the mail: it
+    sets, never toggles, so the same link pressed again changes nothing. A thumbs down that is
+    already there keeps its reasons. ``"saved"``, ``"missing"`` or ``"stale"``."""
+    for _ in range(3):  # a press on the page at the same moment costs one more read
+        row = db.one("SELECT vote, version FROM items WHERE id = ?", item_id)
+        if row is None:
+            return "missing"
+        if row["vote"] == wanted:
+            return "saved"
+        # it has the other vote or none, so this press sets it
+        said = vote(db, item_id, wanted, row["version"])
+        if said != "stale":
+            return said
+    return "stale"
+
+
 def relearn(c: Any, source_id: int, section: str | None) -> None:
     """Work out one source's score and one section's topic score again from the votes."""
     total = c.execute(

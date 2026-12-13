@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fieldkit import design, mail, notify, runs
+from fieldkit import design, mail, notify, pages, runs
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image
@@ -163,14 +163,25 @@ def small(jpeg: bytes | None) -> int:
     return width if width < SMALL else 0
 
 
-def render(s: Settings, page: dict, photos: mail.Photos | None = None) -> tuple[str, str, str]:
-    """(subject, html, text) of the day's mail; its pictures are added to ``photos``."""
+VOTE = "/mail/vote"  # the route a thumb pressed in the mail opens (web.py)
+
+
+def render(
+    s: Settings, page: dict, photos: mail.Photos | None = None, db: DB | None = None
+) -> tuple[str, str, str]:
+    """(subject, html, text) of the day's mail; its pictures are added to ``photos``. Given
+    ``db``, each story has a thumbs up and a thumbs down to press in the mail: signed links."""
     photos = photos or mail.Photos("briefing")
     shown = [page["lead"]] if page["lead"] else []
     for i in (
         shown + page["customers"] + page["kit"] + [m for _, _, ms in page["sections"] for m in ms]
     ):
         photos.add(str(i["id"]), i.get("image"))
+        if db is not None:
+            i["choices"] = [
+                (word, pages.mail_link(db, s.common, VOTE, item=i["id"], vote=way), tone)
+                for word, way, tone in (("Thumbs up", "up", "ok"), ("Thumbs down", "down", "bad"))
+            ]
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
     when = dt.date.fromisoformat(page["day"])
@@ -235,7 +246,7 @@ def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
     else:
         c = s.common
         photos = mail.Photos("briefing")
-        subject, html, text = render(s, page, photos)
+        subject, html, text = render(s, page, photos, db)
         state = send(
             c.smtp_host,
             c.smtp_port,
