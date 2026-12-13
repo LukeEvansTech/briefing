@@ -88,6 +88,7 @@ def test_a_posts_picture_is_its_preview_at_mail_width_or_its_gallerys_first():
         },
         {"preview": {"images": [{"source": {"url": "javascript:alert(1)", "width": 900}}]}},
         {"preview": "no", "media_metadata": ["no"], "gallery_data": {"items": ["no"]}},
+        {"media_metadata": {"a": {}}, "gallery_data": {"items": [{"media_id": ["a"]}]}},
         {},
     ):
         assert reddit.picture(bad) == ""

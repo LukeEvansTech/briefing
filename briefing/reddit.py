@@ -109,7 +109,8 @@ def picture(d: dict) -> str:
     order = gallery.get("items") if isinstance(gallery, dict) else None
     opener = order[0] if isinstance(order, list) and order else None
     if isinstance(media, dict) and isinstance(opener, dict):  # the author's order, not the dict's
-        m = media.get(opener.get("media_id"))
+        key = opener.get("media_id")
+        m = media.get(key) if isinstance(key, str) else None
         s = m.get("s") if isinstance(m, dict) else None
         found.append({"url": s.get("u"), "width": s.get("x")} if isinstance(s, dict) else None)
     sized = [
