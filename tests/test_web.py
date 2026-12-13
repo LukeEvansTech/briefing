@@ -56,6 +56,8 @@ def test_pages_answer(made):
     assert "Story number 0" in c.get("/").text
     assert c.get("/days/2001-01-01", headers={"Accept": "text/html"}).status_code == 404
     assert "briefing_items_total 3" in c.get("/metrics").text
+    assert "fieldkit_run_in_progress 0" in c.get("/metrics").text  # the series every app shares
+    assert "Fetch now" in c.get("/runs").text
 
 
 def test_host_guard(made):
