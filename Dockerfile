@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-# trixie, not bookworm: some feed hosts answer 403 to bookworm's OpenSSL 3.0 handshake
-FROM python:3.15-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+# No Debian codename in the tag: the image follows Debian stable and Renovate keeps the digest
+# current. (bookworm's OpenSSL 3.0 handshake was answered 403 by some feed hosts.)
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 # App version, stamped from the release tag by CI (docker-publish.yml build-args).
 ARG VERSION=0.0.0-dev
