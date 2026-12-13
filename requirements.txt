@@ -7,13 +7,18 @@ annotated-types==0.8.0
 anyio==4.16.0
     # via
     #   fastapi
+    #   httpx
     #   starlette
 apprise==2.4.0
     # via fieldkit
 certifi==2026.11.20
     # via
     #   apprise
+    #   httpcore
+    #   httpx
     #   requests
+cffi==2.1.1
+    # via cryptography
 charset-normalizer==3.5.3
     # via requests
 click==8.5.1
@@ -22,6 +27,8 @@ click==8.5.1
     #   uvicorn
 croniter==7.0.0
     # via fieldkit
+cryptography==51.0.1
+    # via fieldkit
 fastapi==0.167.0
     # via
     #   -r requirements.in
@@ -29,10 +36,23 @@ fastapi==0.167.0
 fieldkit @ git+https://github.com/LukeEvansTech/fieldkit@6a68ec3eec12f469ce3d3a7fe854dc326ee08472
     # via -r requirements.in
 h11==0.16.0
-    # via uvicorn
+    # via
+    #   httpcore
+    #   uvicorn
+h2==4.4.1
+    # via httpx
+hpack==4.2.0
+    # via h2
+httpcore==1.0.9
+    # via httpx
+httpx==0.29.0
+    # via fieldkit
+hyperframe==6.1.0
+    # via h2
 idna==3.22
     # via
     #   anyio
+    #   httpx
     #   requests
 jinja2==3.1.6
     # via
@@ -48,6 +68,8 @@ opentelemetry-api==1.46.1
     # via fastapi
 pillow==13.0.0
     # via fieldkit
+pycparser==3.12
+    # via cffi
 pydantic==2.14.4
     # via fastapi
 pydantic-core==2.50.5
