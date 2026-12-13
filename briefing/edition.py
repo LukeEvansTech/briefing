@@ -435,6 +435,8 @@ def run(
             return run_id, said
         except Exception as e:
             EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
+            if mail:  # a build by hand with --no-mail tells no one
+                letter.problem(db, s, "the edition crashed", "edition-crashed", "/runs/editions", e)
             raise
 
 

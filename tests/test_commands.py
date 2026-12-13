@@ -65,6 +65,43 @@ def test_failed_model_set_up_is_still_a_failed_run(settings, monkeypatch):
     assert db.one("SELECT status FROM edition_runs")["status"] == "failed"
 
 
+def test_a_crashed_run_sends_a_problem_alert(settings, monkeypatch):
+    from briefing import edition, letter, models
+
+    s = settings()
+    db = open_db(s.common.db_path)
+    alerts = []
+
+    def kept(_urls, title, body, link, *_a, **kw):
+        alerts.append((title, body, link, kw["collapse"]))
+        return "sent"
+
+    def broken(*_a, **_k):
+        raise ValueError("a feed's own words")
+
+    monkeypatch.setattr(letter.notify, "send", kept)
+    monkeypatch.setattr(models, "writer", broken)
+    monkeypatch.setattr(fetch, "sources", broken)
+    for run, quiet in (
+        (lambda: edition.run(db, s, mail=False), True),
+        (lambda: edition.run(db, s), False),
+    ):
+        try:
+            run()
+        except ValueError:
+            pass
+        assert bool(alerts) is not quiet  # a build by hand with --no-mail tells no one
+    try:
+        fetch.run(db, s)
+    except ValueError:
+        pass
+    # the error's name, never its message; the link is that job's Runs page
+    assert alerts == [
+        ("Problem: the edition crashed", "ValueError", "/runs/editions", "edition-crashed"),
+        ("Problem: the fetch crashed", "ValueError", "/runs", "fetch-crashed"),
+    ]
+
+
 def test_a_failed_fetch_run_exits_non_zero(settings, monkeypatch):
     settings()
 

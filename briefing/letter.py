@@ -187,6 +187,22 @@ def render(s: Settings, page: dict, photos: mail.Photos | None = None) -> tuple[
     return subject, html, "\n".join(lines)
 
 
+def problem(db: DB, s: Settings, what: str, key: str, path: str, error: Exception) -> str:
+    """Tell the owner a run crashed, at once: the cluster's alert on the age of the last success
+    is the net under it. The error's name only: its message may quote a feed or a page."""
+    c = s.common
+    return notify.send(
+        c.apprise_urls,
+        f"Problem: {what}",
+        type(error).__name__,
+        c.link(path),
+        "Open the runs",
+        db=db,
+        common=c,
+        collapse=key,
+    )
+
+
 def empty(page: dict) -> bool:
     """Whether a day shows no story at all: no lead, no customer or kit story, no section."""
     return not (page["lead"] or page["customers"] or page["kit"] or page["sections"])
