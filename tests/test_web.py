@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from briefing import edition, letter, sources, view
+from briefing.db import FETCH
 
 from . import data
 from .conftest import HOST
@@ -593,6 +594,15 @@ def test_a_sent_mail_is_in_the_notification_history(made):
     kept = c.get("/api/v1/notifications").json()["items"]
     assert len(kept) == 1 and kept[0]["title"].startswith("Briefing")
     assert kept[0]["title"] in c.get("/notifications").text
+
+
+def test_a_failed_fetch_is_in_the_shared_metrics(made):
+    c, db, _s = made
+    run_id = FETCH.start(db, "manual")
+    FETCH.finish(db, run_id, status="failed", error="ValueError")
+    text = c.get("/metrics").text
+    assert "fieldkit_run_last_status" in text
+    assert "fieldkit_run_last_failure_timestamp_seconds" in text
 
 
 def test_each_runs_page_has_the_shared_button_for_its_own_job(made):
