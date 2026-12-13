@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from briefing import edition, letter, sources, view
-from briefing.db import FETCH
+from briefing.db import EDITION, FETCH
 
 from . import data
 from .conftest import HOST
@@ -389,7 +389,7 @@ def test_an_address_typed_under_reddit_is_echoed_without_its_sign_in(made):
 
 
 def test_the_edition_metric_counts_a_partial_day_but_not_a_failed_mail(made):
-    from briefing.edition import DELIVERED, EDITION
+    from briefing.edition import DELIVERED
 
     _, db, _ = made
     assert EDITION.last_success(db, DELIVERED) == 0
@@ -603,6 +603,12 @@ def test_a_failed_fetch_is_in_the_shared_metrics(made):
     text = c.get("/metrics").text
     assert "fieldkit_run_last_status" in text
     assert "fieldkit_run_last_failure_timestamp_seconds" in text
+    run_id = EDITION.start(db, "manual")
+    EDITION.finish(db, run_id, status="failed", error="ValueError")
+    assert re.search(
+        r'fieldkit_run_last_failure_timestamp_seconds\{[^}]*ledger="edition"',
+        c.get("/metrics").text,
+    )
 
 
 def test_each_runs_page_has_the_shared_button_for_its_own_job(made):

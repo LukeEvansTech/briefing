@@ -358,7 +358,8 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         ledger=FETCH,
         schedule=s.fetch_schedule,
         tz=tz,
-        lock=(FETCH_LOCK, EDITION_LOCK),
+        lock=FETCH_LOCK,
+        ledgers={"edition": (EDITION, EDITION_LOCK)},  # a failed build is in the metrics too
     )
     # api.mount adds the phone's device routes and the history of what was sent.
     api.mount(
