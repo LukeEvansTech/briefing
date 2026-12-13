@@ -59,21 +59,55 @@ def vote(db: DB, item_id: int, pressed: int, version: int, reason: str = "") -> 
     return "saved"
 
 
-def set_vote(db: DB, item_id: int, wanted: int) -> str:
-    """Make an item's vote ``wanted`` (1 or -1), for a link pressed in the mail: it
-    sets, never toggles, so the same link pressed again changes nothing. A thumbs down that is
-    already there keeps its reasons. ``"saved"``, ``"missing"`` or ``"stale"``."""
+def set_vote(db: DB, item_id: int, wanted: int) -> tuple[str, dict[str, str]]:
+    """Make an item's vote ``wanted`` (1 or -1), for a link pressed in the mail: it sets, never
+    toggles, so the same link pressed again changes nothing. A thumbs down that is already
+    there keeps its reasons. ``"saved"``, ``"missing"`` or ``"stale"``, and what ``restore``
+    needs to undo this press: the vote and reasons it replaced and the version it left."""
     for _ in range(3):  # a press on the page at the same moment costs one more read
-        row = db.one("SELECT vote, version FROM items WHERE id = ?", item_id)
+        row = db.one("SELECT vote, reasons, voted_at, version FROM items WHERE id = ?", item_id)
         if row is None:
-            return "missing"
+            return "missing", {}
+        was = {
+            "was": str(row["vote"]),
+            "reasons": row["reasons"] or "",
+            "at": row["voted_at"] or "",
+        }
         if row["vote"] == wanted:
-            return "saved"
+            return "saved", {**was, "version": str(row["version"])}
         # it has the other vote or none, so this press sets it
         said = vote(db, item_id, wanted, row["version"])
         if said != "stale":
-            return said
-    return "stale"
+            return said, {**was, "version": str(row["version"] + 1)}
+    return "stale", {}
+
+
+def restore(db: DB, item_id: int, was: int, reasons: str, at: str, version: int) -> str:
+    """Undo a press from the mail: put back the vote, reasons and vote time it replaced, only
+    while the item is still at the version that press left. ``"saved"``, ``"stale"`` or ``"missing"``.
+    """
+    kept = [r for r in reasons.split(",") if r]
+    if was not in (1, 0, -1) or any(r not in REASONS for r in kept) or (kept and was != -1):
+        raise ValueError("not a vote this app stored")
+    with write(db) as c:
+        row = c.execute(
+            "SELECT source_id, section, vote, reasons, version FROM items WHERE id = ?", (item_id,)
+        ).fetchone()
+        if row is None:
+            return "missing"
+        if row["version"] != version:
+            return "stale"
+        if (row["vote"], row["reasons"] or "") == (was, ",".join(kept)):
+            return "saved"  # the press changed nothing, so neither does its Undo
+        cur = c.execute(
+            "UPDATE items SET vote = ?, reasons = ?, voted_at = ?, version = version + 1"
+            " WHERE id = ? AND version = ?",
+            (was, ",".join(kept), (at or now()) if was else None, item_id, version),
+        )
+        if cur.rowcount != 1:
+            return "stale"
+        relearn(c, row["source_id"], row["section"])
+    return "saved"
 
 
 def relearn(c: Any, source_id: int, section: str | None) -> None:

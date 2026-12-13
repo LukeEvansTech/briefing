@@ -6,7 +6,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
-from briefing import edition, letter, sources, view
+from briefing import edition, letter, sources, view, votes
 from briefing.db import EDITION, FETCH
 
 from . import data
@@ -644,5 +644,32 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     fields = dict(x.split("=") for x in link.split("?")[1].split("&"))
     elsewhere = {"Origin": "https://elsewhere.example", "sec-fetch-site": "cross-site"}
     assert c.post("/mail/vote", data=fields, headers=elsewhere).status_code == 403
-    # no Undo from the mail: the page links to the story, where the vote is changed
-    assert 'name="undo"' not in done.text and f"/days/{page['day']}?item={ids[0]}" in done.text
+    # Undo carries what the press replaced and the version it left
+    form = dict(re.findall(r'name="(\w+)" value="([^"]*)"', done.text))
+    assert form["was"] == "0" and form["version"] == str(version)
+    forged = c.post("/mail/vote", data={**form, "was": "-1"}, headers=ORIGIN)
+    assert forged.status_code == 400 and vote()["vote"] == 1  # the state is signed
+    # voted on since (down, with a reason, then up again): Undo leaves it alone
+    votes.vote(db, ids[0], -1, version, "thin")
+    votes.vote(db, ids[0], 1, version + 1)
+    kept = c.post("/mail/vote", data=form, headers=ORIGIN)
+    assert "voted on since" in kept.text and vote()["vote"] == 1
+    # a press that replaces a thumbs down with a reason: Undo puts both back
+    votes.vote(db, ids[0], -1, vote()["version"])
+    votes.vote(db, ids[0], -1, vote()["version"], "thin")
+    at = db.one("SELECT voted_at FROM items WHERE id = ?", ids[0])["voted_at"]
+    again = c.get(link, headers=press)
+    form = dict(re.findall(r'name="(\w+)" value="([^"]*)"', again.text))
+    assert vote()["vote"] == 1 and form["was"] == "-1" and form["reasons"] == "thin"
+    undone = c.post("/mail/vote", data=form, headers=ORIGIN)
+    row = db.one("SELECT vote, reasons, voted_at FROM items WHERE id = ?", ids[0])
+    assert "as it was" in undone.text
+    assert (row["vote"], row["reasons"], row["voted_at"]) == (-1, "thin", at)
+    # a press that changes nothing: its Undo changes nothing either, not even the version
+    same = c.get(link.replace("vote=up", "vote=down"), headers=press)
+    assert same.status_code == 400  # (not signed for down: use the mail's own down link)
+    down = page["lead"]["choices"][1][1]
+    same = c.get(down[down.index("/mail/vote") :], headers=press)
+    form, before = dict(re.findall(r'name="(\w+)" value="([^"]*)"', same.text)), vote()["version"]
+    c.post("/mail/vote", data=form, headers=ORIGIN)
+    assert (vote()["vote"], vote()["version"]) == (-1, before)
