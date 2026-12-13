@@ -66,6 +66,39 @@ def test_refused_token_names_only_the_code():
     assert "invalid_grant" in str(e.value) and secret not in str(e.value)
 
 
+def test_a_posts_picture_is_its_preview_at_mail_width_or_its_gallerys_first():
+    def size(width, name):
+        return {"url": f"https://preview.example/{name}.jpg?s=1&w={width}", "width": width}
+
+    sizes = [size(320, "small"), size(640, "mid"), size(960, "big")]
+    post = {"preview": {"images": [{"source": size(4000, "full"), "resolutions": sizes}]}}
+    assert reddit.picture(post) == "https://preview.example/mid.jpg?s=1&w=640"
+    small = {"preview": {"images": [{"source": size(400, "full"), "resolutions": sizes[:1]}]}}
+    assert reddit.picture(small) == "https://preview.example/full.jpg?s=1&w=400"
+    gallery = {"media_metadata": {"a": {"s": {"u": "https://i.example/a.jpg", "x": 800}}}}
+    assert reddit.picture(gallery) == "https://i.example/a.jpg"
+    # not https, not an address, or no picture at all: nothing
+    for bad in (
+        {
+            "preview": {
+                "images": [{"source": {"url": "http://preview.example/x.jpg", "width": 900}}]
+            }
+        },
+        {"preview": {"images": [{"source": {"url": "javascript:alert(1)", "width": 900}}]}},
+        {"preview": "no", "media_metadata": ["no"]},
+        {},
+    ):
+        assert reddit.picture(bad) == ""
+    listed = reddit.listing(
+        {
+            "data": {
+                "children": [{"kind": "t3", "data": {"permalink": "/r/e/comments/a/x/", **post}}]
+            }
+        }
+    )
+    assert listed[0].picture == "https://preview.example/mid.jpg?s=1&w=640"
+
+
 def test_error_body_is_not_an_empty_subreddit():
     with pytest.raises(FeedError):
         reddit.listing({"error": 403})

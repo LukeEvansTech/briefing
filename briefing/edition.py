@@ -365,7 +365,10 @@ def summarise(
         log.info("article %s not read: %s", item["id"], type(e).__name__)
         text = ""
     try:  # in the mail every picture is full width, above its story
-        image = mail.thumb(getattr(text, "image", b"") or b"", 640) or b""
+        raw = getattr(text, "image", b"") or b""
+        if not raw and item.get("picture"):  # a Reddit post names its own picture
+            raw = feeds.picture([item["picture"]])
+        image = mail.thumb(raw, 640) or b""
     except Exception:  # pylint: disable=broad-exception-caught
         image = b""  # a picture is optional: one that will not decode never stops the edition
     source = "article" if len(text) >= ARTICLE_MIN else "feed"

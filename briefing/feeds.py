@@ -55,6 +55,7 @@ class Entry:
     text: str = ""
     author: str = ""
     published: str | None = None  # runs.FORMAT, UTC
+    picture: str = ""  # the https address of its picture, when the source names one
 
 
 @dataclass

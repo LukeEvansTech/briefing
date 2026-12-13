@@ -107,6 +107,7 @@ END;
 def migrate(c: sqlite3.Connection) -> None:
     """Columns added after the first release go here, one ``add_column`` each."""
     add_column(c, "items", "image", "BLOB")
+    add_column(c, "items", "picture", "TEXT NOT NULL DEFAULT ''")  # its address; image is the bytes
     add_column(c, "items", "reasons", "TEXT NOT NULL DEFAULT ''")
     # "off topic" was renamed on the day it shipped; a vote given that day keeps its reason
     c.execute(
