@@ -4,32 +4,31 @@ are sent ready to show, so the phone copies no rule."""
 
 from __future__ import annotations
 
-import datetime as dt
 from typing import Any
 
 from fastapi import Body, Response
-from fieldkit import api
+from fieldkit import api, pages
 from fieldkit.db import DB
 
 from . import letter, view, votes
 
 
-def _dayname(day: str) -> str:
-    d = dt.date.fromisoformat(day)
-    return f"{d:%a} {d.day} {d:%b %Y}"
-
-
 def _vote(row: Any) -> dict:
     """What a vote changes on an item: enough for the phone to redraw its buttons."""
+    reasons = [r for r in row["reasons"].split(",") if r]
     return {
         "id": row["id"],
         "vote": row["vote"],
-        "reasons": [r for r in row["reasons"].split(",") if r],
+        "reasons": reasons,
+        "reasons_line": ", ".join(reasons) or None,  # why it is down, ready to show
         "version": row["version"],
     }
 
 
 def _item(i: dict, tag: str = "") -> dict:
+    also = [{"source": o["source_title"], "url": o["url"]} for o in i.get("also") or []]
+    about = " · ".join(x for x in (i["kit"], i["customer"]) if x)
+    others = "also " + ", ".join(o["source"] for o in also) if also else ""
     return {
         **_vote(i),
         "title": i["title"],
@@ -38,12 +37,14 @@ def _item(i: dict, tag: str = "") -> dict:
         "at": api.iso(i["when"]),
         "line": i["line"] or None,
         "why": (i["why"] or None) if i["summary"] else None,  # the line already is the why
-        "about": " · ".join(x for x in (i["kit"], i["customer"]) if x) or None,
+        "about": about or None,
+        # what follows the source and the time on the story's byline
+        "more": " · ".join(x for x in (about, others) if x) or None,
         "tag": tag or None,
         # a pick's picture, as the mail carries it
         "picture": f"{api.PREFIX}/items/{i['id']}/picture" if i.get("image") else None,
         "lead": bool(i.get("lead")),
-        "also": [{"source": o["source_title"], "url": o["url"]} for o in i.get("also") or []],
+        "also": also,
     }
 
 
@@ -51,7 +52,16 @@ def today(db: DB) -> dict:
     """The newest edition that has items, grouped as the Today page groups it."""
     newest = db.one(f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1")
     if newest is None:
-        return {"day": None, "title": None, "note": None, "reasons": [], "groups": [], "rest": 0}
+        return {
+            "day": None,
+            "title": None,
+            "note": None,
+            "footer": None,
+            "reasons": [],
+            "reason_words": [],
+            "groups": [],
+            "rest": 0,
+        }
     page = letter.content(db, newest["day"])
     groups = [
         ("Lead story", [_item(page["lead"])] if page["lead"] else []),
@@ -62,11 +72,15 @@ def today(db: DB) -> dict:
         ),
         *((label, [_item(i) for i in members]) for _, label, members in page["sections"]),
     ]
+    title, note, rest = pages.day(newest["day"]), newest["mail_state"] or "not mailed", page["rest"]
+    more = f"{pages.count(rest, 'more item', 'more items')} on the web" if rest else ""
     return {
         "day": newest["day"],
-        "title": _dayname(newest["day"]),
-        "note": newest["mail_state"] or "not mailed",
+        "title": title,
+        "note": note,
+        "footer": " · ".join(x for x in (title, note, more) if x),
         "reasons": list(votes.REASONS),
+        "reason_words": [{"key": r, "word": r.capitalize()} for r in votes.REASONS],
         "groups": [{"title": t, "items": items} for t, items in groups if items],
         "rest": page["rest"],
     }

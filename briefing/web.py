@@ -4,7 +4,6 @@ page showed, so an out-of-date form changes nothing."""
 
 from __future__ import annotations
 
-import datetime as dt
 import re
 import threading
 from pathlib import Path
@@ -30,6 +29,7 @@ TABS = [
     ("sources", "Sources", "/sources"),
     ("profile", "Profile", "/profile"),
     ("runs", "Runs", "/runs"),
+    ("notifications", "Notifications", "/notifications"),
 ]
 ITEMS = ("item", "items")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -50,16 +50,6 @@ RUN_CODES = {
     "busy": ("warn", "That job is already running."),
     "built": ("", "Today's edition is already built."),
 }
-
-
-def dayname(day: str) -> str:
-    """An edition's day as words: ``Thu 10 Dec 2026``. A day is already local, so it is never
-    moved between zones."""
-    try:
-        d = dt.date.fromisoformat(day)
-    except (TypeError, ValueError):
-        return str(day)
-    return f"{d:%a} {d.day} {d:%b %Y}"
 
 
 def back_to(text: str, default: str = "/") -> str:
@@ -105,7 +95,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     pages.register(tpl.env, IDENTITY, TABS, tz=tz)
     tpl.env.globals["sections"] = SECTIONS
     tpl.env.globals["reasons"] = votes.REASONS
-    tpl.env.filters["dayname"] = dayname
+    tpl.env.filters["dayname"] = pages.day  # a day is already local: no zone given
     design.mount(app)
 
     def status_items() -> list[tuple[str, str]]:
@@ -123,7 +113,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             items.append(("", "Building the edition now"))
         elif made:
             state = made["mail_state"] or "not mailed"
-            items.append(("", f"Last edition {dayname(made['day'])}: {state}"))
+            items.append(("", f"Last edition {pages.day(made['day'])}: {state}"))
         return items
 
     def page(request: Request, name: str, nav: str, **ctx: Any) -> Any:
@@ -305,7 +295,6 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         template="runs.html",
         schedule=lambda: s.fetch_schedule if start_scheduler and s.scheduler else None,
         alive=lambda _row: runs.busy(db, FETCH_LOCK),
-        run_now=None,
         title="Fetches",
         context=runs_context("editions"),
         source_seconds=True,
@@ -321,10 +310,20 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         template="runs.html",
         schedule=lambda: s.edition_schedule if start_scheduler and s.scheduler else None,
         alive=lambda _row: runs.busy(db, EDITION_LOCK),
-        run_now=None,
+        run_now="/runs/editions/now",
         title="Editions",
         context=runs_context("fetches"),
         columns=[("Mail", "alerts")],
+    )
+    pages.notifications_page(
+        app,
+        tpl,
+        db=db,
+        context=lambda _request: {
+            "nav": "notifications",
+            "version": s.common.version,
+            "sign_out_url": s.common.sign_out_url,
+        },
     )
     pages.run_now(app, start=lambda t: fetch.start(db, s, t), path="/runs/now", back="/runs")
     pages.run_now(
@@ -353,7 +352,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         what="Finish time of the last fetch in which at least one source was read.",
         last_success_name="last_fetch_success_timestamp_seconds",
     )
-    # api.mount adds the phone's device routes and alert history; this app sends no push yet.
+    # api.mount adds the phone's device routes and the history; this app sends no push yet.
     api.mount(
         app,
         name=APP,

@@ -4,7 +4,7 @@
 {%- block main -%}
 {{ it.search_box() }}
 {%- if not page %}
-{{ p.empty("No edition yet", "The first edition is built at the next morning run, or with Build today's edition on Runs.", "Open Runs", "/runs/editions") }}
+{{ p.empty("No edition yet", "The first edition is built at the next morning run, or with Run now on the Editions page.", "Open Runs", "/runs/editions") }}
 {%- else %}
 {% call p.page_head("Today", level=1, sub=(day.day | dayname) ~ " · " ~ (day.mail_state or "not mailed")) %}
   <a class="btn" href="/days/{{ day.day }}">Everything that day</a>
