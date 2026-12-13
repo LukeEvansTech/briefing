@@ -742,7 +742,7 @@ def test_each_candidate_carries_its_own_source_score(db):
     ]
 
 
-def test_the_summary_prompt_carries_the_profile(db):
+def test_neither_prompt_asks_why_the_reader_would_care(db):
     save_text(db, "profile", "Looks after a fleet of Widgetd routers.", 1)
     item = {
         "id": 1,
@@ -753,7 +753,10 @@ def test_the_summary_prompt_carries_the_profile(db):
     }
     model = data.Model(json.dumps({"summary": "Fine."}))
     edition.summarise(db, model, item, False, lambda _u: "")
-    assert "Looks after a fleet of Widgetd routers." in model.prompts[0]
+    # the summary says what happened: no profile to address, and no rationale asked for
+    assert "Looks after a fleet of Widgetd routers." not in model.prompts[0]
+    assert "do not say who it is relevant to" in model.prompts[0]
+    assert '"why"' not in edition.RANK and "nothing about why" in edition.RANK
 
 
 def test_a_rebuild_preview_ranks_the_days_items(settings, db):
