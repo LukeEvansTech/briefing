@@ -13,7 +13,7 @@
   <form method="post" action="/profile/{{ name }}" class="stack">
     <input type="hidden" name="version" value="{{ texts[name].version }}">
     {{ p.textarea("value", label, texts[name].text, rows=10 if name == "profile" else 8, help=help, id="fk-" ~ name) }}
-    <div class="row"><button class="btn" type="submit">Save {{ label | lower }}</button></div>
+    <div class="row">{{ p.button("Save " ~ (label | lower)) }}</div>
   </form>
 </section>
 {%- endfor %}

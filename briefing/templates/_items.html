@@ -23,7 +23,7 @@
       <form method="post" action="/items/{{ i.id }}/vote">
         <input type="hidden" name="version" value="{{ i.version }}">
         <input type="hidden" name="back" value="{{ here }}">
-        <button class="btn" type="submit" name="rating" value="bad">Clear thumbs down</button>
+        {{ p.button("Clear thumbs down", name="rating", value="bad") }}
       </form>
       {%- endif %}
       {%- if day_link and i.day %}<a class="btn" href="/days/{{ i.day }}?item={{ i.id }}">{{ (i.day | dayname) }}</a>{% endif %}

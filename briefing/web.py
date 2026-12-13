@@ -296,6 +296,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         schedule=lambda: s.fetch_schedule if start_scheduler and s.scheduler else None,
         alive=lambda _row: runs.busy(db, FETCH_LOCK),
         title="Fetches",
+        noun="fetch",
+        doing="Fetching",
+        plural="fetches",
         context=runs_context("editions"),
         source_seconds=True,
     )
@@ -351,6 +354,11 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         gauges,
         what="Finish time of the last fetch in which at least one source was read.",
         last_success_name="last_fetch_success_timestamp_seconds",
+        db=db,
+        ledger=FETCH,
+        schedule=s.fetch_schedule,
+        tz=tz,
+        lock=(FETCH_LOCK, EDITION_LOCK),
     )
     # api.mount adds the phone's device routes and the history; this app sends no push yet.
     api.mount(
@@ -367,6 +375,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         delivered=fetch.DELIVERED,
         items=ITEMS,
         alive=lambda _row: runs.busy(db, FETCH_LOCK),
+        noun="fetch",
+        doing="Fetching",
+        plural="fetches",
     )
     phone.mount(app, db)
     pages.errors(app, tpl, version=s.common.version)
