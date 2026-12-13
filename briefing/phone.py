@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Body, Response
-from fieldkit import api, pages
+from fastapi import Body, Request, Response
+from fieldkit import api, images, pages
 from fieldkit.db import DB
 
 from . import letter, view, votes
@@ -96,15 +96,12 @@ def mount(app: Any, db: DB) -> None:
         return today(db)
 
     @app.get(f"{api.PREFIX}/items/{{item_id}}/picture")
-    def _picture(item_id: int) -> Response:
+    def _picture(item_id: int, request: Request) -> Response:
         row = db.one("SELECT image FROM items WHERE id = ?", item_id)
         if row is None or not row["image"]:
             raise api.Problem(404, "No picture for this item.")
-        return Response(  # the stored JPEG; private: it sits behind the sign-in
-            row["image"],
-            media_type="image/jpeg",
-            headers={"Cache-Control": "private, max-age=86400"},
-        )
+        # the stored JPEG, kept a day and then checked by its ETag (a 304 carries no bytes)
+        return images.response(request, bytes(row["image"]), max_age=86400)
 
     @app.put(f"{api.PREFIX}/items/{{item_id}}/vote")
     def _press(item_id: int, body: dict = Body(...)) -> dict:

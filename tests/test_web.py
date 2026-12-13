@@ -520,7 +520,9 @@ def test_the_phone_is_given_a_picks_picture(made):
     assert lead["picture"] == f"/api/v1/items/{lead['id']}/picture"
     got = c.get(lead["picture"])
     assert got.content == b"\xff\xd8jpeg" and got.headers["content-type"] == "image/jpeg"
-    assert got.headers["cache-control"].startswith("private")
+    assert got.headers["cache-control"] == "private, max-age=86400, must-revalidate"
+    again = c.get(lead["picture"], headers={"If-None-Match": got.headers["etag"]})
+    assert again.status_code == 304 and again.content == b""
     assert c.get("/api/v1/items/999999/picture").status_code == 404
 
 
