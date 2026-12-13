@@ -318,6 +318,25 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         context=runs_context("fetches"),
         columns=[("Mail", "alerts")],
     )
+
+    def mail_vote(fields: dict) -> tuple[str, str, str]:
+        way = fields.get("vote")
+        if not fields.get("item", "").isdigit() or way not in ("up", "down"):
+            raise HTTPException(404, "No such item.")
+        item_id = int(fields["item"])
+        row = db.one("SELECT title, day FROM items WHERE id = ?", item_id)
+        said = "missing" if row is None else votes.set_vote(db, item_id, 1 if way == "up" else -1)
+        if said == "missing" or row is None:
+            raise HTTPException(404, "No such item.")
+        if said != "saved":
+            raise HTTPException(409, "This changed while it was being saved. Try again.")
+        back = f"/days/{row['day']}?item={item_id}" if row["day"] else "/"
+        return f"Thumbs {way}", f"{row['title']} has a thumbs {way}.", back
+
+    # A thumb pressed in the mail: a signed link, recorded only when a person opens it. No
+    # Undo: the shared page cannot say what the press replaced, so the vote is changed on the
+    # story's own page, which the answer links to.
+    pages.mail_action(app, tpl, db=db, path=letter.VOTE, act=mail_vote)
     pages.notifications_page(
         app,
         tpl,

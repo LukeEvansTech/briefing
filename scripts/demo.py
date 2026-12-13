@@ -88,7 +88,9 @@ first = db.one("SELECT id, version FROM items WHERE lead = 1")
 votes.vote(db, first["id"], 1, first["version"])
 db.run("UPDATE days SET mail_state = 'sent', mailed_at = datetime('now')")
 if len(sys.argv) > 2:
-    Path(sys.argv[2]).write_text(letter.render(s, letter.content(db, day))[1], encoding="utf-8")
+    Path(sys.argv[2]).write_text(
+        letter.render(s, letter.content(db, day), db=db)[1], encoding="utf-8"
+    )
 
 # The served pages reach no network either: "Fetch now" and "Add source" read nothing new, and
 # an edition built from "Run now" summarises from feed text.
