@@ -116,8 +116,18 @@ def store(
                 continue
             cur = c.execute(
                 "INSERT OR IGNORE INTO items (source_id, guid, url, title, text, author,"
-                " published, fetched) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (source_id, e.guid, e.url, e.title, e.text, e.author, e.published, stamp),
+                " published, fetched, picture) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    source_id,
+                    e.guid,
+                    e.url,
+                    e.title,
+                    e.text,
+                    e.author,
+                    e.published,
+                    stamp,
+                    e.picture,
+                ),
             )
             added += cur.rowcount
             undated += cur.rowcount if not e.published else 0

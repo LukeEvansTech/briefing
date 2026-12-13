@@ -742,6 +742,29 @@ def test_each_candidate_carries_its_own_source_score(db):
     ]
 
 
+def test_a_post_with_no_page_to_read_shows_the_picture_its_source_named(db, monkeypatch):
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAE"
+        "hQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    asked = []
+    monkeypatch.setattr(edition.feeds, "picture", lambda links: asked.append(links) or png)
+    item = {
+        "id": 1,
+        "url": "https://www.reddit.com/r/e/comments/a/x/",
+        "title": "T",
+        "text": "Body.",
+        "source_title": "r/e",
+        "picture": "https://preview.example/mid.jpg",
+    }
+    model = data.Model(json.dumps({"summary": "Fine."}))
+    _said, _source, image = edition.summarise(db, model, item, False, lambda _u: "")
+    assert asked == [["https://preview.example/mid.jpg"]] and image[:2] == b"\xff\xd8"
+    # and one that names none asks for nothing
+    edition.summarise(db, model, {**item, "picture": ""}, False, lambda _u: "")
+    assert len(asked) == 1
+
+
 def test_neither_prompt_asks_why_the_reader_would_care(db):
     save_text(db, "profile", "Looks after a fleet of Widgetd routers.", 1)
     item = {

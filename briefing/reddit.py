@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from fieldkit import net
 
-from .feeds import Entry, FeedError, plain, squash
+from .feeds import IMAGE_MAX, Entry, FeedError, plain, squash, web_link
 
 TOKEN_URL = "https://www.reddit.com/api/v1/access_token"  # nosec B105: an endpoint
 API = "https://oauth.reddit.com"
@@ -90,6 +90,39 @@ class Reddit:
         return listing(out)
 
 
+WIDE = 640  # the width the mail shows a picture at
+
+
+def picture(d: dict) -> str:
+    """The https address of a post's picture, or '': its preview at the first size at least
+    ``WIDE`` across (the full one when none is), else the picture its gallery opens with."""
+    found: list[Any] = []
+    preview = d.get("preview")
+    images = preview.get("images") if isinstance(preview, dict) else None
+    first = images[0] if isinstance(images, list) and images else None
+    if isinstance(first, dict):
+        sizes = first.get("resolutions")
+        found += [r for r in sizes if isinstance(r, dict)] if isinstance(sizes, list) else []
+        found.append(first.get("source"))
+    media = d.get("media_metadata")
+    gallery = d.get("gallery_data")
+    order = gallery.get("items") if isinstance(gallery, dict) else None
+    opener = order[0] if isinstance(order, list) and order else None
+    if isinstance(media, dict) and isinstance(opener, dict):  # the author's order, not the dict's
+        key = opener.get("media_id")
+        m = media.get(key) if isinstance(key, str) else None
+        s = m.get("s") if isinstance(m, dict) else None
+        found.append({"url": s.get("u"), "width": s.get("x")} if isinstance(s, dict) else None)
+    sized = [
+        (f["width"] if isinstance(f.get("width"), int) else 0, web_link(f["url"]))
+        for f in found
+        if isinstance(f, dict) and isinstance(f.get("url"), str)
+    ]
+    usable = [(w, u) for w, u in sized if u.startswith("https://") and len(u) <= IMAGE_MAX]
+    wide = [u for w, u in usable if w >= WIDE]
+    return wide[0] if wide else (usable[-1][1] if usable else "")
+
+
 def listing(out: Any) -> list[Entry]:
     """A listing's posts. Anything that is not a listing raises: an error body is not an empty
     subreddit."""
@@ -117,6 +150,7 @@ def listing(out: Any) -> list[Entry]:
                 title=squash(str(d.get("title") or ""))[:500] or url,
                 text=plain(str(body)),
                 author=squash(str(d.get("author") or ""))[:100],
+                picture=picture(d),
                 published=(
                     time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(created)))
                     if isinstance(created, (int, float))
