@@ -353,9 +353,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         what="Finish time of the last fetch in which at least one source was read.",
         last_success_name="last_fetch_success_timestamp_seconds",
     )
-    # No phone routes in this version: this marks the device routes as already added, so
-    # api.mount leaves them out.
-    app.fk_devices = True  # type: ignore[attr-defined]
+    # api.mount adds the phone's device routes and alert history; this app sends no push yet.
     api.mount(
         app,
         name=APP,
