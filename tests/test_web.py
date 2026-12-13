@@ -54,6 +54,7 @@ def test_pages_answer(made):
         r = c.get(path)
         assert r.status_code == 200, path
     assert "Story number 0" in c.get("/").text
+    assert 'aria-label="Reading Example News" aria-pressed="true"' in c.get("/sources").text
     assert c.get("/days/2001-01-01", headers={"Accept": "text/html"}).status_code == 404
     assert "briefing_items_total 3" in c.get("/metrics").text
     assert "fieldkit_run_in_progress 0" in c.get("/metrics").text  # the series every app shares
