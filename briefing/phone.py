@@ -42,7 +42,11 @@ def _item(i: dict, tag: str = "") -> dict:
         "more": " · ".join(x for x in (about, others) if x) or None,
         "tag": tag or None,
         # a pick's picture, as the mail carries it
-        "picture": f"{api.PREFIX}/items/{i['id']}/picture" if i.get("image") else None,
+        "picture": (
+            f"{api.PREFIX}/items/{i['id']}/picture"
+            if i.get("image") and not i.get("small")
+            else None
+        ),
         "lead": bool(i.get("lead")),
         "also": also,
     }

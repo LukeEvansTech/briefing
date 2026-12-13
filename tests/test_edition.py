@@ -303,7 +303,7 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db,
     )
     edition.run(db, s, mail=False, model=model, read=read)
     day = db.one("SELECT day FROM days")["day"]
-    assert sides == [640, 640, 640]  # every picture is full width in the mail
+    assert sides == [1200, 1200, 1200]  # wide enough for the mail's column on a 2x screen
     kept = [r["image"][:3] for r in db.all("SELECT image FROM items WHERE pick = 1")]
     assert kept == [b"\xff\xd8\xff"] * 3  # each stored as a JPEG
     sent = []
@@ -317,6 +317,8 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db,
         >= 1
     )
     assert '<img src="http' not in html  # nothing for a mail client to fetch
+    # the test's picture is one pixel wide: shown at its own size, never stretched to the column
+    assert html.count('width="1"') == 3 and 'width="558"' not in html
 
     def broken(_raw, _side):
         raise SyntaxError("not a picture after all")

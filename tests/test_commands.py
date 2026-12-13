@@ -102,6 +102,12 @@ def test_a_crashed_run_sends_a_problem_alert(settings, monkeypatch):
     ]
 
 
+def test_push_test_reports_when_no_phone_is_signed_up(settings, capsys):
+    settings()
+    assert cli.main(["push-test"]) == 0
+    assert capsys.readouterr().out.strip()  # a sentence, with no phone and no key to send with
+
+
 def test_a_failed_fetch_run_exits_non_zero(settings, monkeypatch):
     settings()
 

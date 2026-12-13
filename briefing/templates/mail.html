@@ -5,7 +5,8 @@
 <tr>
   <td class="fk-rule" style="padding:16px 20px;border-bottom:1px solid {{ d.light.rule }}">
     {%- set src = photos.src(i.id|string) %}
-    {% if src %}<a href="{{ i.url }}"><img src="{{ src }}" width="558" alt="" class="fk-well" style="display:block;width:100%;margin-bottom:12px;border-radius:6px;background:{{ d.light.well }}" /></a>{% endif %}
+    {#- no height is set, so a picture keeps its shape; a small one is never stretched -#}
+    {% if src %}<a href="{{ i.url }}"><img src="{{ src }}" width="{{ i.small or 558 }}" alt="" class="fk-well" style="display:block;{{ "max-width" if i.small else "width" }}:100%;margin-bottom:12px;border-radius:6px;background:{{ d.light.well }}" /></a>{% endif %}
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
     <td valign="top">
     <a href="{{ i.url }}" class="fk-ink" style="display:block;font-size:{{ '20px' if big else '16px' }};line-height:1.25;font-weight:{{ 700 if big else 600 }};text-decoration:none;color:{{ d.light.ink }}">{{ i.title }}</a>
@@ -24,7 +25,8 @@
 {%- macro section(text) -%}
 <tr><td class="fk-paper" style="height:20px;line-height:20px;font-size:0;background:{{ d.light.paper }}">&nbsp;</td></tr>
 <tr>
-  <td class="fk-link" style="padding:20px 20px 0;font-size:18px;font-weight:700;color:{{ d.light.accent }}">{{ text }}</td>
+  <td class="fk-link" style="padding:20px 20px 0;font-size:18px;font-weight:700;color:{{ d.light.accent }}">{{ text }}
+    <div style="width:40px;height:3px;margin-top:8px;border-radius:2px;background:{{ d.light.accent }}"></div></td>
 </tr>
 {%- endmacro -%}
 {% call m.frame(d, subject, lead.title if lead else "Today's briefing", "", date) %}
