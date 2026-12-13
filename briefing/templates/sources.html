@@ -38,12 +38,12 @@
         <input type="hidden" name="version" value="{{ s.version }}">
         {{ p.select("section", "Section", sections, s.section, aria_label="Section of " ~ s.title) }}
         {{ p.text("limit", "Top posts a day" if s.kind == "reddit" else "Limit", s.limit_n, type="number", min=1, max=100) }}
-        <button class="btn" type="submit">Save</button>
+        {{ p.button("Save") }}
       </form>
       {%- call p.fold("Remove…") %}
         <form class="inline" method="post" action="/sources/{{ s.id }}/delete">
           <input type="hidden" name="version" value="{{ s.version }}">
-          <button class="btn danger" type="submit">Remove {{ s.title }} and its items</button>
+          {{ p.button("Remove " ~ s.title ~ " and its items", kind="danger", confirm="Remove " ~ s.title ~ " and its items?") }}
         </form>
       {%- endcall %}
       {%- endcall %}
@@ -66,7 +66,7 @@
     {{ p.text("url", "Address (or r/name)", form.get("url", ""), grow=true, required=true, spellcheck=false) }}
     {{ p.select("section", "Section", sections, form.get("section", "other")) }}
     {{ p.text("limit", "Limit", form.get("limit", "5"), type="number", min=1, max=100) }}
-    <button class="btn primary" type="submit">Add</button>
+    {{ p.button("Add", kind="primary") }}
   </form>
 </section>
 {%- endblock -%}

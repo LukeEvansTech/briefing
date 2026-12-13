@@ -375,6 +375,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         delivered=fetch.DELIVERED,
         items=ITEMS,
         alive=lambda _row: runs.busy(db, FETCH_LOCK),
+        noun="fetch",
+        doing="Fetching",
+        plural="fetches",
     )
     phone.mount(app, db)
     pages.errors(app, tpl, version=s.common.version)
