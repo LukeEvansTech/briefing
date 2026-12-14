@@ -180,6 +180,7 @@ def render(
     ``db``, each story has Good and Bad to press in the mail (signed links) and a Reddit address
     opens in the chosen Reddit client."""
     photos = photos or mail.Photos("briefing")
+    chosen = reddit.client(db) if db is not None else None  # read once for the whole mail
     shown = [page["lead"]] if page["lead"] else []
     for i in (
         shown + page["customers"] + page["kit"] + [m for _, _, ms in page["sections"] for m in ms]
@@ -189,7 +190,7 @@ def render(
             i["choices"] = verdict.mail(db, s.common, VOTE, item=i["id"])
             # a Reddit address goes by this app's opening page when a client is chosen
             for o in [i, *(i.get("also") or [])]:
-                o["url"] = reddit.link(db, s.common, o["url"])
+                o["url"] = reddit.link(db, s.common, o["url"], chosen)
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
     when = dt.date.fromisoformat(page["day"])
@@ -220,22 +221,6 @@ def render(
         lines.append("")
     lines.append(f"{page['rest']} more on the day page: {ctx['day_link']}")
     return subject, html, "\n".join(lines)
-
-
-def problem(db: DB, s: Settings, what: str, key: str, path: str, error: Exception) -> str:
-    """Tell the owner a run crashed, at once: the cluster's alert on the age of the last success
-    is the net under it. The error's name only: its message may quote a feed or a page."""
-    c = s.common
-    return notify.send(
-        c.apprise_urls,
-        f"Problem: {what}",
-        type(error).__name__,
-        c.link(path),
-        "Open the runs",
-        db=db,
-        common=c,
-        collapse=key,
-    )
 
 
 def empty(page: dict) -> bool:
