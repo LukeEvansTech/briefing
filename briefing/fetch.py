@@ -15,6 +15,7 @@ import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from croniter import croniter
 from fieldkit import notify, runs, scheduler
 from fieldkit.db import DB
 
@@ -142,8 +143,8 @@ def reddit_since(db: DB, s: Settings, now: dt.datetime | None = None) -> str | N
     """The time (UTC, as ``last_ok`` is kept) a Reddit source must have been read since, or
     None when no read is due. An edition's window opens ``REDDIT_LEAD`` before its day's first
     edition time, or at the last fetch before that time when that is earlier (a fetch schedule
-    with no run in the lead). Two editions are looked at: today's while today is unbuilt (a
-    restart past the edition time still reads before the catch-up builds it) and tomorrow's.
+    with no run in the lead). Today's and tomorrow's editions are looked at while unbuilt (a
+    restart past the edition time still reads before the catch-up builds today's).
     So each source is read once for each edition, by the first fetch in its window, and again
     only after a failed read."""
     from . import edition  # pylint: disable=import-outside-toplevel  # edition imports this
@@ -151,9 +152,9 @@ def reddit_since(db: DB, s: Settings, now: dt.datetime | None = None) -> str | N
     now = now or dt.datetime.now(dt.timezone.utc)
     tz = s.common.timezone
     today = dt.date.fromisoformat(edition.today(tz, now))
-    days = [today + dt.timedelta(days=1)]
-    if not edition.built(db, today.isoformat()):
-        days.append(today)
+    days = [
+        d for d in (today, today + dt.timedelta(days=1)) if not edition.built(db, d.isoformat())
+    ]
     opened = []
     for day in days:
         try:
@@ -173,12 +174,8 @@ def _reddit_window(s: Settings, day: dt.date) -> dt.datetime:
     midnight = dt.datetime.combine(day, dt.time(), ZoneInfo(tz))
     first = scheduler.next_time(s.edition_schedule, tz, midnight - dt.timedelta(microseconds=1))
     first = first.astimezone(dt.timezone.utc)  # two real hours across a clock change
-    last = None
-    fetch_at = scheduler.next_time(s.fetch_schedule, tz, first - dt.timedelta(days=2))
-    while fetch_at < first:  # the last fetch before it; two days covers a 25-hour day
-        last, fetch_at = fetch_at, scheduler.next_time(s.fetch_schedule, tz, fetch_at)
-    opens = first - REDDIT_LEAD
-    return min(opens, last.astimezone(dt.timezone.utc)) if last is not None else opens
+    last = croniter(s.fetch_schedule, first.astimezone(ZoneInfo(tz))).get_prev(dt.datetime)
+    return min(first - REDDIT_LEAD, last.astimezone(dt.timezone.utc))
 
 
 def sources(

@@ -195,6 +195,18 @@ def test_reddit_is_read_once_for_each_edition(settings, db):
     autumn = setup(fetches="7 7 * * *", tz="Europe/London")
     now = dt.datetime(2026, 10, 24, 6, 7, tzinfo=dt.timezone.utc)  # 07:07 BST
     assert [r["id"] for r in fetch.sources(db, autumn, now=now)] == [sub, feed]
+    # weekday fetches at 12:07 and weekday editions: Friday's fetch reads for Monday's
+    db.run("DELETE FROM days")
+    built("2026-12-18")  # Friday
+    last_ok("2026-12-17 12:07:30")
+    weekdays = setup(editions="15 6 * * 1-5", fetches="7 12 * * 1-5")
+    assert read_at(18, 12, at=weekdays) == [sub, feed]
+    # tomorrow's edition built early by hand: no read for it
+    db.run("DELETE FROM days")
+    built("2026-12-15")
+    built("2026-12-16")
+    last_ok("2026-12-14 22:07:30")
+    assert read_at(15, 22, at=setup(editions="5 0 * * *")) == [feed]
     # an edition schedule with no time left never stops the feeds being read
     ended = setup(editions="15 6 * * * 0 2026")
     assert feed in read_at(31, 12, at=ended)
