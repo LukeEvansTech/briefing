@@ -432,7 +432,7 @@ def test_thumbs_down_takes_a_reason_from_the_list_only(made):
 
     assert press("bad:clickbait").status_code == 303
     assert db.one("SELECT vote, reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
-    assert "Thumbs down: clickbait. Change the reasons" in c.get("/").text
+    assert "Bad: clickbait. Change the reasons" in c.get("/").text
     assert press("bad:made up").status_code == 400
     # a thumbs down with no reason can still be cleared from the page
     db.run("UPDATE items SET reasons = '' WHERE id = ?", ids[0])
@@ -619,6 +619,33 @@ def test_each_runs_page_has_the_shared_button_for_its_own_job(made):
     assert 'action="/runs/editions/now"' in c.get("/runs/editions").text
 
 
+def test_a_reddit_address_opens_in_the_chosen_client(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    there = "https://www.reddit.com/r/example/comments/abc/a_post/"
+    db.run("UPDATE items SET url = ? WHERE id = ?", there, ids[0])
+    day = db.one("SELECT day FROM days")["day"]
+
+    def mailed():
+        return letter.render(s, letter.content(db, day), db=db)
+
+    assert f'href="{there}"' in c.get("/").text and there in mailed()[1]  # Default: as stored
+    assert 'href="/open/reddit"' in c.get("/profile").text
+    kept = c.post(
+        "/open/reddit", data={"client": "narwhal"}, headers=ORIGIN, follow_redirects=False
+    )
+    assert kept.status_code == 303
+    by_app = (
+        "/open/reddit?u=https%3A%2F%2Fwww.reddit.com%2Fr%2Fexample%2Fcomments%2Fabc%2Fa_post%2F"
+    )
+    page = c.get("/").text
+    assert by_app in page and f'href="{there}"' not in page
+    assert page.count("/open/reddit?u=") == 1  # no other story's address changes
+    _subject, html, text = mailed()
+    assert by_app in html and by_app in text and there not in html
+    assert "narwhal://" not in html  # a mail client drops a link that is not http(s)
+
+
 def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     c, db, s = made
     _, ids = built(db, s)
@@ -636,7 +663,9 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     # a prefetch, or a client that says nothing, is shown the button and records nothing
     for said in ({}, {**press, "sec-purpose": "prefetch"}):
         assert c.get(link, headers=said).status_code == 200 and vote()["vote"] == 0
-    assert c.get(link.replace("vote=up", "vote=down"), headers=press).status_code == 400  # not ours
+    assert (
+        c.get(link.replace("rating=good", "rating=bad"), headers=press).status_code == 400
+    )  # not ours
     assert vote()["vote"] == 0
     done = c.get(link, headers=press)
     assert done.status_code == 200 and "is rated Good." in done.text and vote()["vote"] == 1
@@ -668,7 +697,7 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     assert "as it was" in undone.text
     assert (row["vote"], row["reasons"], row["voted_at"]) == (-1, "thin", at)
     # a press that changes nothing: its Undo changes nothing either, not even the version
-    same = c.get(link.replace("vote=up", "vote=down"), headers=press)
+    same = c.get(link.replace("rating=good", "rating=bad"), headers=press)
     assert same.status_code == 400  # (not signed for down: use the mail's own down link)
     down = page["lead"]["choices"][1][1]
     same = c.get(down[down.index("/mail/vote") :], headers=press)

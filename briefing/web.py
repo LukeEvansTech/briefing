@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, guard, metrics, pages, runs, scheduler
+from fieldkit import api, design, guard, metrics, pages, reddit, runs, scheduler, verdict
 from fieldkit.db import DB
 
 from . import db as store
@@ -96,7 +96,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     tpl.env.globals["sections"] = SECTIONS
     tpl.env.globals["reasons"] = votes.REASONS
     tpl.env.filters["dayname"] = pages.day  # a day is already local: no zone given
+    tpl.env.filters["reddit"] = lambda url: reddit.link(db, s.common, url)
     design.mount(app)
+    reddit.mount(app, tpl, db=db)
 
     def status_items() -> list[tuple[str, str]]:
         last = db.one(
@@ -319,29 +321,30 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         columns=[("Mail", "alerts")],
     )
 
-    def mail_item(fields: dict) -> tuple[int, Any, str]:
-        if not fields.get("item", "").isdigit() or fields.get("vote") not in ("up", "down"):
+    def mail_item(fields: dict) -> tuple[int, Any, str, str]:
+        # a mail sent before the words were shared says vote=up or vote=down
+        rating = fields.get("rating") or {"up": "good", "down": "bad"}.get(fields.get("vote", ""))
+        if not fields.get("item", "").isdigit() or rating not in ("good", "bad"):
             raise HTTPException(404, "No such item.")
         item_id = int(fields["item"])
         row = db.one("SELECT title, day FROM items WHERE id = ?", item_id)
         if row is None:
             raise HTTPException(404, "No such item.")
-        return item_id, row, f"/days/{row['day']}?item={item_id}" if row["day"] else "/"
+        return item_id, row, f"/days/{row['day']}?item={item_id}" if row["day"] else "/", rating
 
     def mail_vote(fields: dict) -> tuple[str, str, str, dict[str, str]]:
-        item_id, row, back = mail_item(fields)
-        way = fields["vote"]
-        said, state = votes.set_vote(db, item_id, 1 if way == "up" else -1)
+        item_id, row, back, rating = mail_item(fields)
+        said, state = votes.set_vote(db, item_id, 1 if rating == "good" else -1)
         if said == "missing":
             raise HTTPException(404, "No such item.")
         if said != "saved":
             raise HTTPException(409, "This changed while it was being saved. Try again.")
-        word = "Good" if way == "up" else "Bad"
+        word = verdict.WORDS[rating][0]
         return word, f"{row['title']} is rated {word}.", back, state
 
     def mail_undo(fields: dict) -> tuple[str, str, str]:
         """Put back what this press replaced, only while nothing has changed since."""
-        item_id, row, back = mail_item(fields)
+        item_id, row, back, _ = mail_item(fields)
         try:
             was, version = int(fields["was"]), int(fields["version"])
             said = votes.restore(
