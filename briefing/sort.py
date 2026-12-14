@@ -49,7 +49,9 @@ For every item return:
   a date, a changed default, a breaking change, a new or changed security control, a licensing
   or pricing change, or a flaw in that technology that is being widely exploited. Never for an
   individual routine CVE, security update or bug-fix entry (a vendor's update feed lists many:
-  those are null). Otherwise null
+  those are null). Never for one person's question, request for help or report of a fault
+  they are seeing ("is anyone else seeing this?"), a discussion, a joke or a how-to.
+  Otherwise null
 - urgent: true only when the item names a kit entry AND the item itself states that the flaw
   is exploited in the wild or that the vendor rates it critical; otherwise false
 
