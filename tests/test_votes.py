@@ -31,7 +31,10 @@ def test_up_change_and_clear_reverse_exactly(db):
     votes.vote(db, a, "bad", version(db, a))  # change: up to down takes two
     assert scores(db, sid) == (0.0, 0.0)
     votes.vote(db, a, "bad", version(db, a))  # press again: clear
-    assert db.one("SELECT vote FROM items WHERE id = ?", a)["vote"] is None
+    assert dict(db.one("SELECT vote, voted_at FROM items WHERE id = ?", a)) == {
+        "vote": None,
+        "voted_at": None,
+    }
     assert scores(db, sid) == (1.0, 1.0)
     votes.vote(db, b, "good", version(db, b))
     assert scores(db, sid) == (0.0, 0.0)

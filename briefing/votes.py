@@ -50,6 +50,8 @@ def _put(
             c.execute("UPDATE items SET reasons = ? WHERE id = ?", (reasons, item_id))
         if was != now:
             relearn(c, row["source_id"], row["section"])
+        if not now:  # no vote has no vote time
+            c.execute("UPDATE items SET voted_at = NULL WHERE id = ?", (item_id,))
         return changed
 
     return verdict.put(
