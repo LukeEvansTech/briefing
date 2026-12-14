@@ -436,10 +436,10 @@ def test_thumbs_down_takes_a_reason_from_the_list_only(made):
     assert press("bad:made up").status_code == 400
     # a thumbs down with no reason can still be cleared from the page
     db.run("UPDATE items SET reasons = '' WHERE id = ?", ids[0])
-    assert 'value="bad">Clear thumbs down</button>' in c.get("/").text
+    assert 'value="bad">Clear Bad</button>' in c.get("/").text
     assert press("bad").status_code == 303
     assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 0
-    assert "Clear thumbs down" not in c.get("/").text
+    assert "Clear Bad" not in c.get("/").text
     assert press("bad:clickbait").status_code == 303
     assert press("good:thin").status_code == 400
     assert db.one("SELECT reasons FROM items WHERE id = ?", ids[0])["reasons"] == "clickbait"
@@ -624,7 +624,7 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     _, ids = built(db, s)
     page = letter.content(db, db.one("SELECT day FROM days")["day"])
     _subject, html, _text = letter.render(s, page, db=db)
-    assert html.count(">Thumbs up</a>") == html.count(">Thumbs down</a>") == 3
+    assert html.count(">Good</a>") == html.count(">Bad</a>") == 3
     up = page["lead"]["choices"][0][1]
     link = up[up.index("/mail/vote") :]
     press = {"sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate"}
@@ -639,7 +639,7 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     assert c.get(link.replace("vote=up", "vote=down"), headers=press).status_code == 400  # not ours
     assert vote()["vote"] == 0
     done = c.get(link, headers=press)
-    assert done.status_code == 200 and "has a thumbs up" in done.text and vote()["vote"] == 1
+    assert done.status_code == 200 and "is rated Good." in done.text and vote()["vote"] == 1
     version = vote()["version"]
     assert c.get(link, headers=press).status_code == 200  # pressed again: it sets, never toggles
     assert (vote()["vote"], vote()["version"]) == (1, version)

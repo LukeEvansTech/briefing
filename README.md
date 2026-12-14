@@ -26,7 +26,7 @@ items up and down.
 - **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
   (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,
   Profile (profile, kit and customer texts, and what the votes taught) and Runs.
-- Thumbs up or down on any item adjusts its source's score and its section's score (each
+- Good or Bad on any item adjusts its source's score and its section's score (each
   within plus or minus 20); the ranking model reads both.
 
 There is no sign-in: the app is meant to sit behind a sign-in gateway. Writes are refused
