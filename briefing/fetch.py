@@ -1,4 +1,6 @@
-"""The hourly job: read every enabled source, store new items, then sort them.
+"""The hourly job: read every enabled source, store new items, then sort them. A Reddit source
+is read once for each edition, by the fetch in the two hours before it (``reddit_since``): the
+day's top posts are what the edition needs, and each read is an API call.
 
 A source that fails keeps its last error and a count of failures in a row; what it stored
 before stays. The run is partial when some sources failed and failed when all did. Each source
@@ -11,8 +13,10 @@ import datetime as dt
 import logging
 import time
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from fieldkit import notify, runs
+from croniter import croniter
+from fieldkit import notify, runs, scheduler
 from fieldkit.db import DB
 
 from . import feeds, models, reddit, sort
@@ -26,6 +30,7 @@ LEFT = "left unsorted"
 SORT = "sort"  # the trigger of a sort-only run: it reads no source, so it is never a fetch
 # a fetch that read something; a sort-only run never counts, whatever its status
 DELIVERED = "status IN ('success', 'partial') AND trigger != 'sort'"
+REDDIT_LEAD = dt.timedelta(hours=2)  # how long before the edition its Reddit read may be
 
 
 def last_started(db: DB) -> float:
@@ -134,15 +139,71 @@ def store(
     return added, note
 
 
-def sources(db: DB, s: Settings, only: int | None = None) -> list[Any]:
+def reddit_since(db: DB, s: Settings, now: dt.datetime | None = None) -> str | None:
+    """The time (UTC, as ``last_ok`` is kept) a Reddit source must have been read since, or
+    None when no read is due. An edition's window opens ``REDDIT_LEAD`` before its day's first
+    edition time, or at the last fetch before that time when that is earlier (a fetch schedule
+    with no run in the lead). Today's and tomorrow's editions are looked at while unbuilt (a
+    restart past the edition time still reads before the catch-up builds today's).
+    So each source is read once for each edition, by the first fetch in its window, and again
+    only after a failed read."""
+    from . import edition  # pylint: disable=import-outside-toplevel  # edition imports this
+
+    now = now or dt.datetime.now(dt.timezone.utc)
+    tz = s.common.timezone
+    today = dt.date.fromisoformat(edition.today(tz, now))
+    days = [
+        d for d in (today, today + dt.timedelta(days=1)) if not edition.built(db, d.isoformat())
+    ]
+    opened = []
+    for day in days:
+        try:
+            window = _reddit_window(s, day)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            # a schedule with no time left: no Reddit read for it, and the feeds still read
+            log.warning("no Reddit window for %s: %s", day, type(e).__name__)
+            continue
+        if window <= now:
+            opened.append(window)
+    return max(opened).strftime(runs.FORMAT) if opened else None
+
+
+def _reddit_window(s: Settings, day: dt.date) -> dt.datetime:
+    """When the Reddit read for ``day``'s edition may begin (UTC)."""
+    tz = s.common.timezone
+    midnight = dt.datetime.combine(day, dt.time(), ZoneInfo(tz))
+    first = scheduler.next_time(s.edition_schedule, tz, midnight - dt.timedelta(microseconds=1))
+    first = first.astimezone(dt.timezone.utc)  # two real hours across a clock change
+    last = croniter(s.fetch_schedule, first.astimezone(ZoneInfo(tz))).get_prev(dt.datetime)
+    return min(first - REDDIT_LEAD, last.astimezone(dt.timezone.utc))
+
+
+def sources(
+    db: DB, s: Settings, only: int | None = None, now: dt.datetime | None = None
+) -> list[Any]:
     """The sources a fetch reads: enabled ones, or the one asked for. Reddit sources are left
-    out while Reddit has no credentials (the Sources page says so)."""
+    out while Reddit has no credentials (the Sources page says so), and are read once for each
+    edition (``reddit_since``). One source asked for by name is always read."""
     rows = db.all(
         "SELECT * FROM sources WHERE (? IS NULL AND enabled = 1) OR id = ? ORDER BY id",
         only,
         only,
     )
-    return [r for r in rows if r["kind"] != "reddit" or s.reddit_on]
+    # the edition's schedule is read only when a Reddit source is in question
+    since = (
+        reddit_since(db, s, now)
+        if s.reddit_on and only is None and any(r["kind"] == "reddit" for r in rows)
+        else None
+    )
+
+    def read(r: Any) -> bool:
+        if r["kind"] != "reddit":
+            return True
+        if not s.reddit_on:
+            return False
+        return only is not None or (since is not None and (r["last_ok"] or "") < since)
+
+    return [r for r in rows if read(r)]
 
 
 def read_one(

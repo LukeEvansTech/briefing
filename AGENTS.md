@@ -4,14 +4,15 @@ Briefing: a personal daily news app. `README.md` covers what it does and how to 
 file holds what the code does not say.
 
 - Pipeline: `briefing/fetch.py` `run()` reads every enabled source (`feeds.py` for RSS, Atom,
-  RDF and JSON Feed; `reddit.py` for Reddit), stores new items (`db.py`) and sorts them with
-  the sort model (`sort.py`). `edition.py` `run()` builds the day: candidates, story collapse,
-  ranking with the write model, picks, article summaries, then the mail (`letter.py`, template
-  `templates/mail.html`). Votes and what they teach: `votes.py`. Sources and the seed file:
-  `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`; the phone
-  app's JSON (today's edition and the vote, under `/api/v1`): `phone.py`. Both model
-  prompts and the development model are in `models.py`. The scheduler, run ledgers, guard,
-  page macros, Runs page, mail frame and metrics come from `fieldkit`; change them there.
+  RDF and JSON Feed; `reddit.py` for Reddit, once a day before the edition: `fetch.sources`),
+  stores new items (`db.py`) and sorts them with the sort model (`sort.py`). `edition.py`
+  `run()` builds the day: candidates, story collapse, ranking with the write model, picks,
+  article summaries, then the mail (`letter.py`, template `templates/mail.html`). Votes and what
+  they teach: `votes.py`. Sources and the seed file: `sources.py`. What the pages read:
+  `view.py`; routes: `web.py` and `templates/`; the phone app's JSON (today's edition and the
+  vote, under `/api/v1`): `phone.py`. Both model prompts and the development model are in
+  `models.py`. The scheduler, run ledgers, guard, page macros, Runs page, mail frame and metrics
+  come from `fieldkit`; change them there.
 - Words: Source, Item (one entry a source carried), Story (items about the same event, one
   `story` key), Edition (a day's ranking and mail), Pick, Lead (the top pick), Kit (what the
   owner runs), Customer technology. Runs are Fetches (`/runs`) and Editions (`/runs/editions`).

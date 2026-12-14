@@ -124,8 +124,98 @@ def test_reddit_sources_skipped_without_credentials(settings, db):
     assert fetch.sources(db, s) == []
 
 
+def test_reddit_is_read_once_for_each_edition(settings, db):
+    import datetime as dt
+
+    def setup(editions="15 6 * * *", fetches="7 * * * *", tz="UTC"):
+        return settings(
+            REDDIT_CLIENT_ID="id",
+            REDDIT_CLIENT_SECRET=secrets.token_hex(8),
+            REDDIT_REFRESH_TOKEN=secrets.token_hex(8),
+            BRIEFING_EDITION_SCHEDULE=editions,
+            BRIEFING_FETCH_SCHEDULE=fetches,
+            BRIEFING_TZ=tz,
+        )
+
+    s = setup()
+    sub = data.source(db, "A sub", "r/example", kind="reddit")
+    feed = data.source(db, "A feed", "https://feed.example.test/rss")
+
+    def read_at(day, hour, minute=7, only=None, at=None):
+        now = dt.datetime(2026, 12, day, hour, minute, tzinfo=dt.timezone.utc)
+        return [r["id"] for r in fetch.sources(db, at or s, only, now=now)]
+
+    def last_ok(when):
+        db.run("UPDATE sources SET last_ok = ? WHERE id = ?", when, sub)
+
+    def built(day):
+        db.run("INSERT INTO days (day, built_at, mail_state) VALUES (?, ?, 'sent')", day, day)
+
+    # the hourly fetches read the feed; Reddit only from 04:15, two hours before the edition
+    assert read_at(15, 3) == read_at(15, 4) == [feed]
+    assert read_at(15, 5) == [sub, feed]
+    last_ok("2026-12-15 05:08:30")  # read at 05:07: the 06:07 fetch leaves it alone
+    assert read_at(15, 6) == [feed]
+    built("2026-12-15")  # the edition is built: nothing more until tomorrow's window
+    assert read_at(15, 12) == read_at(15, 20) == read_at(16, 4) == [feed]
+    assert read_at(16, 5) == [sub, feed]
+    last_ok("2026-12-14 05:08:30")  # had the 05:07 read failed, 06:07 tries again
+    db.run("DELETE FROM days")
+    assert read_at(15, 6) == [sub, feed]
+    # down from 04:00 to 06:20: the catch-up fetch reads it before the catch-up edition
+    assert read_at(15, 6, 20) == [sub, feed]
+    # a second edition time in the day brings no second read
+    last_ok("2026-12-15 05:08:30")
+    built("2026-12-15")
+    assert read_at(15, 17, at=setup("15 6,18 * * *")) == [feed]
+    # a fetch once a day at 12:07, after the edition: that fetch reads it for the next one
+    daily = setup(fetches="7 12 * * *")
+    assert read_at(15, 12, at=daily) == [sub, feed]
+    last_ok("2026-12-15 12:07:15")
+    assert read_at(15, 13, at=daily) == [feed]  # read for the 16th's edition already
+    built("2026-12-16")
+    assert read_at(16, 12, at=daily) == [sub, feed]  # the last fetch before the 17th's
+    # a 02:15 London edition the night the clocks go forward (02:15 BST is 01:15 UTC): the
+    # 00:07 UTC fetch is 68 real minutes before it, so inside the window
+    db.run("DELETE FROM days")
+    last_ok("2026-03-27 05:08:30")
+    london = setup(editions="15 2 * * *", tz="Europe/London")
+    now = dt.datetime(2026, 3, 29, 0, 7, tzinfo=dt.timezone.utc)
+    assert [r["id"] for r in fetch.sources(db, london, now=now)] == [sub, feed]
+    # a 00:05 edition and a day left unbuilt (nothing to build): the read for tomorrow still
+    # happens before midnight
+    db.run("DELETE FROM days")
+    last_ok("2026-12-14 22:07:30")
+    assert read_at(15, 22, at=setup(editions="5 0 * * *")) == [sub, feed]
+    # London, a daily 07:07 fetch and a 06:15 edition across the autumn change (a 25-hour day):
+    # the 07:07 fetch on 24 October, 24 h 8 min before, is the one that reads for 25 October
+    built_oct = "2026-10-24"
+    built(built_oct)
+    last_ok("2026-10-23 06:07:30")
+    autumn = setup(fetches="7 7 * * *", tz="Europe/London")
+    now = dt.datetime(2026, 10, 24, 6, 7, tzinfo=dt.timezone.utc)  # 07:07 BST
+    assert [r["id"] for r in fetch.sources(db, autumn, now=now)] == [sub, feed]
+    # weekday fetches at 12:07 and weekday editions: Friday's fetch reads for Monday's
+    db.run("DELETE FROM days")
+    built("2026-12-18")  # Friday
+    last_ok("2026-12-17 12:07:30")
+    weekdays = setup(editions="15 6 * * 1-5", fetches="7 12 * * 1-5")
+    assert read_at(18, 12, at=weekdays) == [sub, feed]
+    # tomorrow's edition built early by hand: no read for it
+    db.run("DELETE FROM days")
+    built("2026-12-15")
+    built("2026-12-16")
+    last_ok("2026-12-14 22:07:30")
+    assert read_at(15, 22, at=setup(editions="5 0 * * *")) == [feed]
+    # an edition schedule with no time left never stops the feeds being read
+    ended = setup(editions="15 6 * * * 0 2026")
+    assert feed in read_at(31, 12, at=ended)
+    assert read_at(15, 12, only=sub) == [sub]  # one source asked for by name is read at any hour
+
+
 def test_reddit_through_the_fetch(settings, db):
     s = settings(
+        BRIEFING_EDITION_SCHEDULE="* * * * *",  # always just before an edition: Reddit is due
         REDDIT_CLIENT_ID="id",
         REDDIT_CLIENT_SECRET=secrets.token_hex(8),
         REDDIT_REFRESH_TOKEN=secrets.token_hex(8),
