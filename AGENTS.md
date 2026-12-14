@@ -4,8 +4,8 @@ Briefing: a personal daily news app. `README.md` covers what it does and how to 
 file holds what the code does not say.
 
 - Pipeline: `briefing/fetch.py` `run()` reads every enabled source (`feeds.py` for RSS, Atom,
-  RDF and JSON Feed; `reddit.py` for Reddit), stores new items (`db.py`) and sorts them with
-  the sort model (`sort.py`). `edition.py` `run()` builds the day: candidates, story collapse,
+  RDF and JSON Feed; `reddit.py` for Reddit, once a day before the edition: `fetch.sources`),
+  stores new items (`db.py`) and sorts them with the sort model (`sort.py`). `edition.py` `run()` builds the day: candidates, story collapse,
   ranking with the write model, picks, article summaries, then the mail (`letter.py`, template
   `templates/mail.html`). Votes and what they teach: `votes.py`. Sources and the seed file:
   `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`; the phone

@@ -1,4 +1,6 @@
-"""The hourly job: read every enabled source, store new items, then sort them.
+"""The hourly job: read every enabled source, store new items, then sort them. Reddit sources
+are read once a day, by the fetch in the two hours before the edition (``REDDIT_LEAD``): the
+day's top posts are what the edition needs, and each read is an API call.
 
 A source that fails keeps its last error and a count of failures in a row; what it stored
 before stays. The run is partial when some sources failed and failed when all did. Each source
@@ -12,7 +14,7 @@ import logging
 import time
 from typing import Any
 
-from fieldkit import notify, runs
+from fieldkit import notify, runs, scheduler
 from fieldkit.db import DB
 
 from . import feeds, models, reddit, sort
@@ -26,6 +28,7 @@ LEFT = "left unsorted"
 SORT = "sort"  # the trigger of a sort-only run: it reads no source, so it is never a fetch
 # a fetch that read something; a sort-only run never counts, whatever its status
 DELIVERED = "status IN ('success', 'partial') AND trigger != 'sort'"
+REDDIT_LEAD = dt.timedelta(hours=2)  # how long before the edition its Reddit read may be
 
 
 def last_started(db: DB) -> float:
@@ -134,15 +137,38 @@ def store(
     return added, note
 
 
-def sources(db: DB, s: Settings, only: int | None = None) -> list[Any]:
+def reddit_since(s: Settings, now: dt.datetime | None = None) -> str | None:
+    """When the next edition is less than ``REDDIT_LEAD`` away, the time from which a Reddit
+    read counts for it (UTC, as ``last_ok`` is kept); otherwise None: no Reddit read is due."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    begins = scheduler.next_time(s.edition_schedule, s.common.timezone, now) - REDDIT_LEAD
+    if now < begins:
+        return None
+    return begins.astimezone(dt.timezone.utc).strftime(runs.FORMAT)
+
+
+def sources(
+    db: DB, s: Settings, only: int | None = None, now: dt.datetime | None = None
+) -> list[Any]:
     """The sources a fetch reads: enabled ones, or the one asked for. Reddit sources are left
-    out while Reddit has no credentials (the Sources page says so)."""
+    out while Reddit has no credentials (the Sources page says so), and are read once before
+    each edition: by the first fetch in its lead time, and again only by one that follows a
+    failed read. One source asked for by name is always read."""
     rows = db.all(
         "SELECT * FROM sources WHERE (? IS NULL AND enabled = 1) OR id = ? ORDER BY id",
         only,
         only,
     )
-    return [r for r in rows if r["kind"] != "reddit" or s.reddit_on]
+    since = reddit_since(s, now)
+
+    def read(r: Any) -> bool:
+        if r["kind"] != "reddit":
+            return True
+        if not s.reddit_on:
+            return False
+        return only is not None or (since is not None and (r["last_ok"] or "") < since)
+
+    return [r for r in rows if read(r)]
 
 
 def read_one(
