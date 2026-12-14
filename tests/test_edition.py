@@ -435,6 +435,30 @@ def test_same_as_is_checked():
     assert edition.same(answer, {1, 2, 3, 4, 5}) == {1: 2}
 
 
+def test_reports_of_one_event_are_ranked_in_one_batch(monkeypatch):
+    """same_as joins candidates of one call, so stories whose keys start alike share a batch."""
+    keys = ["widgetd flaw exploited", "new phone", "widgetd flaw patch", "old film", "a", "b"]
+    reps = [{"id": n, "source_score": float(n), "story": k} for n, k in enumerate(keys, 1)]
+    batches = []
+    monkeypatch.setattr(edition, "RANK_CHUNK", 2)
+    monkeypatch.setattr(edition, "rank_prompt", lambda _db, chunk: batches.append(chunk) or "")
+    monkeypatch.setattr(edition.models, "ask", lambda *a, **k: None)
+    assert edition.rank(None, None, reps) is None
+    assert [1, 3] in [sorted(r["id"] for r in chunk) for chunk in batches]
+    # a run that would straddle the edge of a call moves whole into the next one
+    rows = [{"id": n, "story": k} for n, k in enumerate(["a", "b", "c x", "c y", "d"], 1)]
+    assert [[r["id"] for r in b] for b in edition.batches(rows, 3)] == [[1, 2], [3, 4, 5]]
+    long = [{"id": n, "story": f"c {n}"} for n in range(1, 6)]  # longer than a call: cut at size
+    assert [len(b) for b in edition.batches(long, 2)] == [2, 2, 1]
+
+
+def test_a_line_that_is_only_an_address_is_left_out():
+    assert letter.first_sentence("https://i.example/abc.jpeg") == ""
+    assert letter.first_sentence("See https://i.example/abc.jpeg for it.").startswith("See")
+    # a stored summary that fell back to the post's text is checked the same way
+    assert letter.says("https://i.example/abc.jpeg") == "" and letter.says("It shipped.")
+
+
 def test_groups_are_led_by_the_best_ranked():
     ranks = {1: (50.0, ""), 2: (90.0, ""), 3: (70.0, ""), 4: (10.0, "")}
     lead = edition.groups([1, 2, 3, 4], {1: 3, 3: 2}, ranks)
