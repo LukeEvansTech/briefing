@@ -195,6 +195,9 @@ def test_reddit_is_read_once_for_each_edition(settings, db):
     autumn = setup(fetches="7 7 * * *", tz="Europe/London")
     now = dt.datetime(2026, 10, 24, 6, 7, tzinfo=dt.timezone.utc)  # 07:07 BST
     assert [r["id"] for r in fetch.sources(db, autumn, now=now)] == [sub, feed]
+    # an edition schedule with no time left never stops the feeds being read
+    ended = setup(editions="15 6 * * * 0 2026")
+    assert feed in read_at(31, 12, at=ended)
     assert read_at(15, 12, only=sub) == [sub]  # one source asked for by name is read at any hour
 
 

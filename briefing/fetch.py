@@ -154,7 +154,16 @@ def reddit_since(db: DB, s: Settings, now: dt.datetime | None = None) -> str | N
     days = [today + dt.timedelta(days=1)]
     if not edition.built(db, today.isoformat()):
         days.append(today)
-    opened = [w for w in (_reddit_window(s, d) for d in days) if w <= now]
+    opened = []
+    for day in days:
+        try:
+            window = _reddit_window(s, day)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            # a schedule with no time left: no Reddit read for it, and the feeds still read
+            log.warning("no Reddit window for %s: %s", day, type(e).__name__)
+            continue
+        if window <= now:
+            opened.append(window)
     return max(opened).strftime(runs.FORMAT) if opened else None
 
 
