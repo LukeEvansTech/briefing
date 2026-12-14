@@ -17,7 +17,7 @@ import time
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from fieldkit import mail, runs, scheduler
+from fieldkit import mail, notify, runs, scheduler
 from fieldkit.db import DB
 
 from . import db as store
@@ -460,7 +460,7 @@ def run(
         except Exception as e:
             EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
             if mail:  # a build by hand with --no-mail tells no one
-                letter.problem(db, s, "the edition crashed", "edition-crashed", "/runs/editions", e)
+                notify.crashed(db, s.common, e, noun="edition", path="/runs/editions")
             raise
 
 

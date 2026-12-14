@@ -12,10 +12,10 @@ import logging
 import time
 from typing import Any
 
-from fieldkit import runs
+from fieldkit import notify, runs
 from fieldkit.db import DB
 
-from . import feeds, letter, models, reddit, sort
+from . import feeds, models, reddit, sort
 from .config import MAX_AGE_DAYS, Settings
 from .db import FETCH, FETCH_LOCK, write
 from .feeds import Entry, FeedError
@@ -227,7 +227,7 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
         FETCH.finish(db, run_id, status="failed" if tried and not read_any else None)
     except Exception as e:
         FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
-        letter.problem(db, s, "the fetch crashed", "fetch-crashed", "/runs", e)
+        notify.crashed(db, s.common, e, noun="fetch")
         raise
     return run_id
 

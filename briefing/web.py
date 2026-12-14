@@ -96,9 +96,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     tpl.env.globals["sections"] = SECTIONS
     tpl.env.globals["reasons"] = votes.REASONS
     tpl.env.filters["dayname"] = pages.day  # a day is already local: no zone given
-    tpl.env.filters["reddit"] = lambda url: reddit.link(db, s.common, url)
+    tpl.env.filters["reddit"] = lambda url, chosen=None: reddit.link(db, s.common, url, chosen)
     design.mount(app)
-    reddit.mount(app, tpl, db=db)
+    reddit.mount(app, tpl, db=db, version=s.common.version)
 
     def status_items() -> list[tuple[str, str]]:
         last = db.one(
@@ -124,6 +124,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             "version": s.common.version,
             "sign_out_url": s.common.sign_out_url,
             "nav": nav,
+            "reddit_client": reddit.client(db),  # read once for the page's links
             "status_items": status_items(),
             "notices": [said] if said else [],
             "here": request.url.path + (f"?{request.url.query}" if request.url.query else ""),
