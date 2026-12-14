@@ -139,31 +139,37 @@ def store(
 
 
 def reddit_since(db: DB, s: Settings, now: dt.datetime | None = None) -> str | None:
-    """The time (UTC, as ``last_ok`` is kept) from which a Reddit read counts for the next
-    edition to be built, once its window has opened; None before. That edition is today's
-    first while today is unbuilt, else tomorrow's. Its window opens ``REDDIT_LEAD`` before it,
-    or at the last fetch before it when that is earlier (a fetch schedule with no run in the
-    lead). So each source is read once for each edition, by the first fetch in the window and
-    again only after a failed read; a restart past the edition time still reads it before the
-    catch-up builds the day."""
+    """The time (UTC, as ``last_ok`` is kept) a Reddit source must have been read since, or
+    None when no read is due. An edition's window opens ``REDDIT_LEAD`` before its day's first
+    edition time, or at the last fetch before that time when that is earlier (a fetch schedule
+    with no run in the lead). Two editions are looked at: today's while today is unbuilt (a
+    restart past the edition time still reads before the catch-up builds it) and tomorrow's.
+    So each source is read once for each edition, by the first fetch in its window, and again
+    only after a failed read."""
     from . import edition  # pylint: disable=import-outside-toplevel  # edition imports this
 
     now = now or dt.datetime.now(dt.timezone.utc)
     tz = s.common.timezone
-    day = dt.date.fromisoformat(edition.today(tz, now))
-    if edition.built(db, day.isoformat()):
-        day += dt.timedelta(days=1)
+    today = dt.date.fromisoformat(edition.today(tz, now))
+    days = [today + dt.timedelta(days=1)]
+    if not edition.built(db, today.isoformat()):
+        days.append(today)
+    opened = [w for w in (_reddit_window(s, d) for d in days) if w <= now]
+    return max(opened).strftime(runs.FORMAT) if opened else None
+
+
+def _reddit_window(s: Settings, day: dt.date) -> dt.datetime:
+    """When the Reddit read for ``day``'s edition may begin (UTC)."""
+    tz = s.common.timezone
     midnight = dt.datetime.combine(day, dt.time(), ZoneInfo(tz))
-    target = scheduler.next_time(s.edition_schedule, tz, midnight - dt.timedelta(microseconds=1))
-    target = target.astimezone(dt.timezone.utc)  # two real hours across a clock change
-    opens = target - REDDIT_LEAD
+    first = scheduler.next_time(s.edition_schedule, tz, midnight - dt.timedelta(microseconds=1))
+    first = first.astimezone(dt.timezone.utc)  # two real hours across a clock change
     last = None
-    fetch_at = scheduler.next_time(s.fetch_schedule, tz, target - dt.timedelta(days=1))
-    while fetch_at < target:  # the last fetch in the day before it
+    fetch_at = scheduler.next_time(s.fetch_schedule, tz, first - dt.timedelta(days=2))
+    while fetch_at < first:  # the last fetch before it; two days covers a 25-hour day
         last, fetch_at = fetch_at, scheduler.next_time(s.fetch_schedule, tz, fetch_at)
-    if last is not None:
-        opens = min(opens, last)
-    return opens.astimezone(dt.timezone.utc).strftime(runs.FORMAT) if now >= opens else None
+    opens = first - REDDIT_LEAD
+    return min(opens, last.astimezone(dt.timezone.utc)) if last is not None else opens
 
 
 def sources(

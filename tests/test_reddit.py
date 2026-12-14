@@ -172,9 +172,9 @@ def test_reddit_is_read_once_for_each_edition(settings, db):
     daily = setup(fetches="7 12 * * *")
     assert read_at(15, 12, at=daily) == [sub, feed]
     last_ok("2026-12-15 12:07:15")
-    assert read_at(16, 12, at=daily) == [feed]  # tomorrow's edition is not built yet
+    assert read_at(15, 13, at=daily) == [feed]  # read for the 16th's edition already
     built("2026-12-16")
-    assert read_at(16, 12, at=daily) == [sub, feed]
+    assert read_at(16, 12, at=daily) == [sub, feed]  # the last fetch before the 17th's
     # a 02:15 London edition the night the clocks go forward (02:15 BST is 01:15 UTC): the
     # 00:07 UTC fetch is 68 real minutes before it, so inside the window
     db.run("DELETE FROM days")
@@ -182,6 +182,19 @@ def test_reddit_is_read_once_for_each_edition(settings, db):
     london = setup(editions="15 2 * * *", tz="Europe/London")
     now = dt.datetime(2026, 3, 29, 0, 7, tzinfo=dt.timezone.utc)
     assert [r["id"] for r in fetch.sources(db, london, now=now)] == [sub, feed]
+    # a 00:05 edition and a day left unbuilt (nothing to build): the read for tomorrow still
+    # happens before midnight
+    db.run("DELETE FROM days")
+    last_ok("2026-12-14 22:07:30")
+    assert read_at(15, 22, at=setup(editions="5 0 * * *")) == [sub, feed]
+    # London, a daily 07:07 fetch and a 06:15 edition across the autumn change (a 25-hour day):
+    # the 07:07 fetch on 24 October, 24 h 8 min before, is the one that reads for 25 October
+    built_oct = "2026-10-24"
+    built(built_oct)
+    last_ok("2026-10-23 06:07:30")
+    autumn = setup(fetches="7 7 * * *", tz="Europe/London")
+    now = dt.datetime(2026, 10, 24, 6, 7, tzinfo=dt.timezone.utc)  # 07:07 BST
+    assert [r["id"] for r in fetch.sources(db, autumn, now=now)] == [sub, feed]
     assert read_at(15, 12, only=sub) == [sub]  # one source asked for by name is read at any hour
 
 

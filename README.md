@@ -7,9 +7,9 @@ items up and down.
 ## What it does
 
 - **Fetch** (hourly): reads every enabled source by conditional GET: RSS 2.0, Atom, RDF and
-  JSON Feed, and the top posts of the day from subreddits through Reddit's API (about once a
-  day: by the fetch in the two hours before the edition, or by any fetch once a whole day has
-  passed since the last good read). New items are
+  JSON Feed, and the top posts of the day from subreddits through Reddit's API (once for each
+  edition: by the first fetch in the two hours before it, or by the last fetch before it when
+  none falls in those two hours; again only after a failed read). New items are
   stored for good. Every read keeps only entries published in the last `BRIEFING_MAX_AGE_DAYS`
   (older ones are skipped, never stored) and at most 10 new undated entries, in feed order; one
   read stores at most 60 new items, and the Sources page notes when a cap was hit.
