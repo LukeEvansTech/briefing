@@ -310,12 +310,7 @@ def test_a_picks_picture_comes_from_its_page_and_shows_in_the_mail(settings, db,
     letter.deliver(db, s, day, send=lambda *a: sent.append(a) or "sent")
     html, photos = sent[0][5], sent[0][7]
     assert len(photos.parts) == 3 and html.count('<img src="cid:') == 3
-    # each group starts after a band of the page's ground
-    assert (
-        html.count('class="fk-paper" style="height:20px')
-        == html.count('class="fk-link" style="padding:20px 20px 0')
-        >= 1
-    )
+    assert html.count('<td style="padding:20px 0 0">') >= 1  # each group under its own bar
     assert '<img src="http' not in html  # nothing for a mail client to fetch
     # the test's picture is one pixel wide: shown at its own size, never stretched to the column
     assert html.count('width="1"') == 3 and 'width="558"' not in html

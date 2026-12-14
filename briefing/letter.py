@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fieldkit import design, mail, notify, pages, runs
+from fieldkit import design, mail, notify, reddit, runs, verdict
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image
@@ -177,7 +177,8 @@ def render(
     s: Settings, page: dict, photos: mail.Photos | None = None, db: DB | None = None
 ) -> tuple[str, str, str]:
     """(subject, html, text) of the day's mail; its pictures are added to ``photos``. Given
-    ``db``, each story has Good and Bad to press in the mail: signed links."""
+    ``db``, each story has Good and Bad to press in the mail (signed links) and a Reddit address
+    opens in the chosen Reddit client."""
     photos = photos or mail.Photos("briefing")
     shown = [page["lead"]] if page["lead"] else []
     for i in (
@@ -185,10 +186,10 @@ def render(
     ):
         photos.add(str(i["id"]), i.get("image"))
         if db is not None:
-            i["choices"] = [
-                (word, pages.mail_link(db, s.common, VOTE, item=i["id"], vote=way), tone)
-                for word, way, tone in (("Good", "up", "ok"), ("Bad", "down", "bad"))
-            ]
+            i["choices"] = verdict.mail(db, s.common, VOTE, item=i["id"])
+            # a Reddit address goes by this app's opening page when a client is chosen
+            for o in [i, *(i.get("also") or [])]:
+                o["url"] = reddit.link(db, s.common, o["url"])
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
     when = dt.date.fromisoformat(page["day"])
