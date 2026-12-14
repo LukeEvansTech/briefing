@@ -152,7 +152,7 @@ def test_reddit_is_read_once_a_day_before_the_edition(settings, db):
     assert read_at(15, 3) == read_at(15, 4) == [feed]
     assert read_at(15, 5) == [sub, feed]
     last_ok("2026-12-15 05:08:30")  # read at 05:07: no fetch reads it again that day
-    assert read_at(15, 6) == read_at(15, 12) == read_at(16, 4) == [feed]
+    assert read_at(15, 6) == read_at(15, 16) == read_at(16, 4) == [feed]
     assert read_at(16, 5) == [sub, feed]  # the next morning's
     last_ok("2026-12-14 05:08:30")  # today's 05:07 read failed: 06:07 tries again
     assert read_at(15, 6) == [sub, feed]
@@ -160,7 +160,13 @@ def test_reddit_is_read_once_a_day_before_the_edition(settings, db):
     assert read_at(15, 6, 20) == [sub, feed]
     # a second edition time in the day does not bring a second read
     last_ok("2026-12-15 05:08:30")
-    assert read_at(15, 11, at=setup("15 6,12 * * *")) == [feed]
+    twice = setup("15 6,12 * * *")
+    assert read_at(15, 11, at=twice) == [feed]
+    last_ok("2026-12-15 11:08:30")  # first read for the noon time: the next morning's comes back
+    assert read_at(16, 5, at=twice) == [sub, feed]
+    # a fetch once a day at 12:07: a read that took a few seconds does not skip the next day
+    last_ok("2026-12-15 12:07:15")
+    assert read_at(16, 12) == [sub, feed]
     assert read_at(15, 12, only=sub) == [sub]  # one source asked for by name is read at any hour
 
 

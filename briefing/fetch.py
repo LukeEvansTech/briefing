@@ -29,8 +29,8 @@ SORT = "sort"  # the trigger of a sort-only run: it reads no source, so it is ne
 # a fetch that read something; a sort-only run never counts, whatever its status
 DELIVERED = "status IN ('success', 'partial') AND trigger != 'sort'"
 REDDIT_LEAD = dt.timedelta(hours=2)  # how long before the edition its Reddit read may be
-REDDIT_GAP = dt.timedelta(hours=20)  # never read again sooner, whatever the edition schedule
-REDDIT_STALE = dt.timedelta(hours=24)  # read at any hour after this: a restart, a failed read
+REDDIT_GAP = dt.timedelta(hours=12)  # never read again sooner: one read for a second edition time
+REDDIT_STALE = dt.timedelta(hours=23)  # read at any hour after this: a restart, a daily fetch
 
 
 def last_started(db: DB) -> float:
@@ -166,14 +166,19 @@ def sources(
         only,
         only,
     )
-    due = reddit_due(s, now)
+    # the edition's schedule is read only when a Reddit source is in question
+    due = (
+        reddit_due(s, now)
+        if s.reddit_on and only is None and any(r["kind"] == "reddit" for r in rows)
+        else None
+    )
 
     def read(r: Any) -> bool:
         if r["kind"] != "reddit":
             return True
         if not s.reddit_on:
             return False
-        return only is not None or due(r["last_ok"])
+        return only is not None or (due is not None and due(r["last_ok"]))
 
     return [r for r in rows if read(r)]
 
