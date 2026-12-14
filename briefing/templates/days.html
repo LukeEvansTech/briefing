@@ -1,6 +1,6 @@
 {%- extends "page.html" -%}
 {%- block title %}Days{% endblock -%}
-{%- import "_items.html" as it -%}
+{%- import "_items.html" as it with context -%}
 {%- block main -%}
 {{ it.search_box() }}
 {{ p.page_head("Days", pg.total, "edition", level=1, sep=true) }}

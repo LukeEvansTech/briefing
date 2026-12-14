@@ -1,5 +1,5 @@
 {%- extends "page.html" -%}
-{%- import "_items.html" as it -%}
+{%- import "_items.html" as it with context -%}
 {%- block title %}Search{% endblock -%}
 {%- block main -%}
 {{ it.search_box(q) }}
