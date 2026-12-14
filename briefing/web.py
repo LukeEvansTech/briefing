@@ -336,7 +336,8 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             raise HTTPException(404, "No such item.")
         if said != "saved":
             raise HTTPException(409, "This changed while it was being saved. Try again.")
-        return f"Thumbs {way}", f"{row['title']} has a thumbs {way}.", back, state
+        word = "Good" if way == "up" else "Bad"
+        return word, f"{row['title']} is rated {word}.", back, state
 
     def mail_undo(fields: dict) -> tuple[str, str, str]:
         """Put back what this press replaced, only while nothing has changed since."""

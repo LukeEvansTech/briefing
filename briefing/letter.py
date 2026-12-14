@@ -177,7 +177,7 @@ def render(
     s: Settings, page: dict, photos: mail.Photos | None = None, db: DB | None = None
 ) -> tuple[str, str, str]:
     """(subject, html, text) of the day's mail; its pictures are added to ``photos``. Given
-    ``db``, each story has a thumbs up and a thumbs down to press in the mail: signed links."""
+    ``db``, each story has Good and Bad to press in the mail: signed links."""
     photos = photos or mail.Photos("briefing")
     shown = [page["lead"]] if page["lead"] else []
     for i in (
@@ -187,7 +187,7 @@ def render(
         if db is not None:
             i["choices"] = [
                 (word, pages.mail_link(db, s.common, VOTE, item=i["id"], vote=way), tone)
-                for word, way, tone in (("Thumbs up", "up", "ok"), ("Thumbs down", "down", "bad"))
+                for word, way, tone in (("Good", "up", "ok"), ("Bad", "down", "bad"))
             ]
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"

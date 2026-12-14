@@ -41,6 +41,6 @@
   {%- if votes %}
   <ul class="plain">{% for v in votes %}<li><a href="{{ v.url }}" rel="noopener noreferrer">{{ v.title }}</a>
     <small class="muted">{{ "Up" if v.vote > 0 else "Down" }} · {{ v.source_title }} · {{ p.when(v.voted_at, relative=true) }}</small></li>{% endfor %}</ul>
-  {%- else %}{{ p.empty("No votes yet", "Thumbs up or down on Today teaches the ranking what you want.") }}{% endif %}
+  {%- else %}{{ p.empty("No votes yet", "Good or Bad on Today teaches the ranking what you want.") }}{% endif %}
 </section>
 {%- endblock -%}
