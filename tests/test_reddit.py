@@ -124,33 +124,44 @@ def test_reddit_sources_skipped_without_credentials(settings, db):
     assert fetch.sources(db, s) == []
 
 
-def test_reddit_is_read_once_before_the_edition(settings, db):
+def test_reddit_is_read_once_a_day_before_the_edition(settings, db):
     import datetime as dt
 
-    s = settings(
-        REDDIT_CLIENT_ID="id",
-        REDDIT_CLIENT_SECRET=secrets.token_hex(8),
-        REDDIT_REFRESH_TOKEN=secrets.token_hex(8),
-        BRIEFING_EDITION_SCHEDULE="15 6 * * *",
-    )
+    def setup(editions="15 6 * * *"):
+        return settings(
+            REDDIT_CLIENT_ID="id",
+            REDDIT_CLIENT_SECRET=secrets.token_hex(8),
+            REDDIT_REFRESH_TOKEN=secrets.token_hex(8),
+            BRIEFING_EDITION_SCHEDULE=editions,
+        )
+
+    s = setup()
     sub = data.source(db, "A sub", "r/example", kind="reddit")
     feed = data.source(db, "A feed", "https://feed.example.test/rss")
 
-    def read_at(hour, minute=7, only=None):
-        at = dt.datetime(2026, 12, 15, hour, minute, tzinfo=dt.timezone.utc)
-        return [r["id"] for r in fetch.sources(db, s, only, now=at)]
+    def read_at(day, hour, minute=7, only=None, at=None):
+        now = dt.datetime(2026, 12, day, hour, minute, tzinfo=dt.timezone.utc)
+        return [r["id"] for r in fetch.sources(db, at or s, only, now=now)]
 
     def last_ok(when):
         db.run("UPDATE sources SET last_ok = ? WHERE id = ?", when, sub)
 
-    # the hourly fetches read the feed; Reddit only from 04:15, two hours before the edition
-    assert read_at(3) == read_at(4) == [feed]
-    assert read_at(5) == [sub, feed]
-    last_ok("2026-12-15 05:08:30")  # read at 05:07: the 06:07 fetch leaves it alone
-    assert read_at(6) == read_at(7) == read_at(23) == [feed]
-    last_ok("2026-12-14 05:08:30")  # the 05:07 read failed: 06:07 tries again
-    assert read_at(6) == [sub, feed]
-    assert read_at(12, only=sub) == [sub]  # one source asked for by name is read at any hour
+    assert read_at(15, 12) == [sub, feed]  # never read: at once
+    last_ok("2026-12-14 05:08:30")  # read by yesterday's 05:07 fetch
+    # the hourly fetches read the feed; Reddit again only in the two hours before the edition
+    assert read_at(15, 3) == read_at(15, 4) == [feed]
+    assert read_at(15, 5) == [sub, feed]
+    last_ok("2026-12-15 05:08:30")  # read at 05:07: no fetch reads it again that day
+    assert read_at(15, 6) == read_at(15, 12) == read_at(16, 4) == [feed]
+    assert read_at(16, 5) == [sub, feed]  # the next morning's
+    last_ok("2026-12-14 05:08:30")  # today's 05:07 read failed: 06:07 tries again
+    assert read_at(15, 6) == [sub, feed]
+    # down from 04:00 to 06:20: the catch-up fetch reads it for the catch-up edition
+    assert read_at(15, 6, 20) == [sub, feed]
+    # a second edition time in the day does not bring a second read
+    last_ok("2026-12-15 05:08:30")
+    assert read_at(15, 11, at=setup("15 6,12 * * *")) == [feed]
+    assert read_at(15, 12, only=sub) == [sub]  # one source asked for by name is read at any hour
 
 
 def test_reddit_through_the_fetch(settings, db):

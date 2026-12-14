@@ -1,5 +1,5 @@
-"""The hourly job: read every enabled source, store new items, then sort them. Reddit sources
-are read once a day, by the fetch in the two hours before the edition (``REDDIT_LEAD``): the
+"""The hourly job: read every enabled source, store new items, then sort them. A Reddit source
+is read about once a day, by the fetch in the two hours before the edition (``reddit_due``): the
 day's top posts are what the edition needs, and each read is an API call.
 
 A source that fails keeps its last error and a count of failures in a row; what it stored
@@ -12,7 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import time
-from typing import Any
+from typing import Any, Callable
 
 from fieldkit import notify, runs, scheduler
 from fieldkit.db import DB
@@ -29,6 +29,8 @@ SORT = "sort"  # the trigger of a sort-only run: it reads no source, so it is ne
 # a fetch that read something; a sort-only run never counts, whatever its status
 DELIVERED = "status IN ('success', 'partial') AND trigger != 'sort'"
 REDDIT_LEAD = dt.timedelta(hours=2)  # how long before the edition its Reddit read may be
+REDDIT_GAP = dt.timedelta(hours=20)  # never read again sooner, whatever the edition schedule
+REDDIT_STALE = dt.timedelta(hours=24)  # read at any hour after this: a restart, a failed read
 
 
 def last_started(db: DB) -> float:
@@ -137,36 +139,41 @@ def store(
     return added, note
 
 
-def reddit_since(s: Settings, now: dt.datetime | None = None) -> str | None:
-    """When the next edition is less than ``REDDIT_LEAD`` away, the time from which a Reddit
-    read counts for it (UTC, as ``last_ok`` is kept); otherwise None: no Reddit read is due."""
+def reddit_due(s: Settings, now: dt.datetime | None = None) -> Callable[[str | None], bool]:
+    """Whether a Reddit source last read well at ``last_ok`` (UTC, or None) is read now: not
+    within ``REDDIT_GAP`` of its last good read, and only in the ``REDDIT_LEAD`` before the next
+    edition unless that read is older than ``REDDIT_STALE`` (never read, a run missed by a
+    restart, a fetch schedule that never falls in the lead)."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    begins = scheduler.next_time(s.edition_schedule, s.common.timezone, now) - REDDIT_LEAD
-    if now < begins:
-        return None
-    return begins.astimezone(dt.timezone.utc).strftime(runs.FORMAT)
+    edition = scheduler.next_time(s.edition_schedule, s.common.timezone, now)
+    near = now >= edition.astimezone(dt.timezone.utc) - REDDIT_LEAD  # in UTC: clocks change
+
+    def ago(span: dt.timedelta) -> str:
+        return (now - span).astimezone(dt.timezone.utc).strftime(runs.FORMAT)
+
+    gap, stale = ago(REDDIT_GAP), ago(REDDIT_STALE)
+    return lambda last_ok: (last_ok or "") < gap and (near or (last_ok or "") < stale)
 
 
 def sources(
     db: DB, s: Settings, only: int | None = None, now: dt.datetime | None = None
 ) -> list[Any]:
     """The sources a fetch reads: enabled ones, or the one asked for. Reddit sources are left
-    out while Reddit has no credentials (the Sources page says so), and are read once before
-    each edition: by the first fetch in its lead time, and again only by one that follows a
-    failed read. One source asked for by name is always read."""
+    out while Reddit has no credentials (the Sources page says so), and are read about once a
+    day (``reddit_due``). One source asked for by name is always read."""
     rows = db.all(
         "SELECT * FROM sources WHERE (? IS NULL AND enabled = 1) OR id = ? ORDER BY id",
         only,
         only,
     )
-    since = reddit_since(s, now)
+    due = reddit_due(s, now)
 
     def read(r: Any) -> bool:
         if r["kind"] != "reddit":
             return True
         if not s.reddit_on:
             return False
-        return only is not None or (since is not None and (r["last_ok"] or "") < since)
+        return only is not None or due(r["last_ok"])
 
     return [r for r in rows if read(r)]
 
