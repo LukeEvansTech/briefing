@@ -197,7 +197,7 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
                     ),
                 )
             voted = c.execute(
-                "SELECT DISTINCT section FROM items WHERE vote != 0 AND sorted_at = ?"
+                "SELECT DISTINCT section FROM items WHERE vote IS NOT NULL AND sorted_at = ?"
                 f" AND id IN ({','.join('?' * len(verdicts))})",  # nosec B608: placeholders only
                 (stamp, *verdicts),
             ).fetchall()

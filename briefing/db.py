@@ -66,8 +66,8 @@ CREATE TABLE IF NOT EXISTS items (
     summary TEXT,
     summary_from TEXT,
     image BLOB,                     -- a pick's picture as a small JPEG, sent inside the mail
-    vote INTEGER NOT NULL DEFAULT 0,
-    reasons TEXT NOT NULL DEFAULT '',  -- why a thumbs down, comma-separated from votes.REASONS
+    vote TEXT,                      -- the verdict: good, bad or NULL (fieldkit.verdict)
+    reasons TEXT NOT NULL DEFAULT '',  -- why a Bad, comma-separated from votes.REASONS
     voted_at TEXT,
     version INTEGER NOT NULL DEFAULT 1,
     UNIQUE (source_id, guid)
@@ -119,6 +119,15 @@ def migrate(c: sqlite3.Connection) -> None:
             "INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)",
             (name, json.dumps({"text": "", "version": 1})),
         )
+    # a vote was 1, -1 or 0 and is the verdict's word now, NULL for none: one transaction
+    kind = c.execute("SELECT type FROM pragma_table_info('items') WHERE name = 'vote'").fetchone()
+    if kind[0].upper() == "INTEGER":
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
+        c.execute("ALTER TABLE items ADD COLUMN verdict TEXT")
+        c.execute("UPDATE items SET verdict = CASE vote WHEN 1 THEN 'good' WHEN -1 THEN 'bad' END")
+        c.execute("ALTER TABLE items DROP COLUMN vote")
+        c.execute("ALTER TABLE items RENAME COLUMN verdict TO vote")
 
 
 @contextmanager

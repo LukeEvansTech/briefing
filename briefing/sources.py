@@ -122,7 +122,7 @@ def delete(db: DB, source_id: int, version: int) -> str:
     counted in are scored again in the same transaction."""
     with store.write(db) as c:
         voted = c.execute(
-            "SELECT DISTINCT section FROM items WHERE source_id = ? AND vote != 0"
+            "SELECT DISTINCT section FROM items WHERE source_id = ? AND vote IS NOT NULL"
             " AND section IS NOT NULL",
             (source_id,),
         ).fetchall()

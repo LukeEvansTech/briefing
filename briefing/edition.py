@@ -149,7 +149,7 @@ def collapse(rows: list[dict]) -> list[dict]:
 def rank_prompt(db: DB, chunk: list[dict]) -> str:
     votes = db.all(
         "SELECT i.title, s.title AS source, i.section, i.vote, i.reasons FROM items i"
-        " JOIN sources s ON s.id = i.source_id WHERE i.vote != 0"
+        " JOIN sources s ON s.id = i.source_id WHERE i.vote IS NOT NULL"
         " ORDER BY i.voted_at DESC LIMIT ?",
         VOTES_SHOWN,
     )
@@ -162,7 +162,7 @@ def rank_prompt(db: DB, chunk: list[dict]) -> str:
                 "title": v["title"],
                 "source": v["source"],
                 "section": v["section"],
-                "vote": "up" if v["vote"] > 0 else "down",
+                "vote": "up" if v["vote"] == "good" else "down",
                 "reasons": [r for r in v["reasons"].split(",") if r],
             }
             for v in votes

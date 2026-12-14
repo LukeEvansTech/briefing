@@ -17,9 +17,9 @@
     {%- if i.why %}<p class="muted small">{{ i.why }}</p>{% elif not i.summary and i.text %}<p class="muted small">{{ i.line }}</p>{% endif %}
     {#- the group names the story, so a screen reader says which one each thumb is for -#}
     <div class="row" role="group" aria-label="Vote on: {{ i.title }}">
-      {{ p.rating("/items/" ~ i.id ~ "/vote", {1: "good", -1: "bad"}.get(i.vote, ""), reasons, i.reasons.split(","), fields={"version": i.version, "back": here}) }}
-      {#- a thumbs down with no reason (the API allows one) has no reason to press again -#}
-      {%- if i.vote == -1 and not i.reasons %}
+      {{ p.rating("/items/" ~ i.id ~ "/vote", i.vote or "", reasons, i.reasons.split(","), fields={"version": i.version, "back": here}) }}
+      {#- a Bad with no reason (the API allows one) has no reason to press again -#}
+      {%- if i.vote == "bad" and not i.reasons %}
       <form method="post" action="/items/{{ i.id }}/vote">
         <input type="hidden" name="version" value="{{ i.version }}">
         <input type="hidden" name="back" value="{{ here }}">
