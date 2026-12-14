@@ -246,6 +246,29 @@ def groups(
 Ranked = tuple[dict[int, tuple[float, str]], dict[int, int]]
 
 
+def batches(chosen: list[dict], size: int) -> list[list[dict]]:
+    """The candidates in ranking calls of at most ``size``. "same_as" joins candidates of one
+    call only, so reports of one event must share a call: story keys that start with the same
+    word ("azure storage outage", "azure services outage") are kept together, and a call ends
+    early where that word changes instead of cutting such a run in two."""
+
+    def word(r: dict) -> str:
+        return (r.get("story") or "").split(" ")[0]
+
+    rows = sorted(chosen, key=lambda r: (r.get("story") or "", r["id"]))
+    out = []
+    while rows:
+        cut = min(size, len(rows))
+        if cut < len(rows) and word(rows[cut - 1]) == word(rows[cut]):
+            start = next(
+                (n for n in range(cut - 1, 0, -1) if word(rows[n - 1]) != word(rows[n])), 0
+            )
+            cut = start or cut  # a run longer than a call is cut at the size
+        out.append(rows[:cut])
+        rows = rows[cut:]
+    return out
+
+
 def rank(
     db: DB, model: Any, reps: list[dict], store_answers: bool = True, every: bool = False
 ) -> Ranked | None:
@@ -257,8 +280,7 @@ def rank(
     chosen = sorted(reps, key=lambda r: (-r["source_score"], -r["id"]))[:MAX_CANDIDATES]
     out: dict[int, tuple[float, str]] = {}
     links: dict[int, int] = {}
-    for n in range(0, len(chosen), RANK_CHUNK):
-        chunk = chosen[n : n + RANK_CHUNK]
+    for chunk in batches(chosen, RANK_CHUNK):
         ids = {r["id"] for r in chunk}
 
         def whole(answer: dict, ids: set[int] = ids) -> bool:

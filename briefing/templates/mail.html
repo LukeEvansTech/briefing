@@ -8,7 +8,7 @@
 {{ m.item(d, i.title, i.url, photos.src(i.id|string), facts=i.source_title ~ (" · " ~ about if about else ""), button="", status=tag, tone="bad", big=true, text=i.line, choices=i.choices or [], photo_width=i.small or none, also=also) }}
 {%- endmacro -%}
 {% call m.frame(d, subject, lead.title if lead else "Today's briefing", "", date) %}
-  {{ m.end(d, [], today_link, "Open today's edition to vote") }}
+  {{ m.end(d, [], today_link, "Open today's edition") }}
   {% if lead %}{{ m.section(d, "Lead story") }}{% if lead.summary and lead.why %}{{ m.note(d, lead.why) }}{% endif %}{{ story(lead) }}{% endif %}
   {% if customers %}
   {{ m.section(d, "For your customers") }}

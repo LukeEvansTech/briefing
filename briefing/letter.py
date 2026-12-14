@@ -39,16 +39,23 @@ ITEM_SQL = (
 )
 
 
+def says(line: str | None) -> str:
+    """``line``, or nothing when it is only an address: a picture post's text is its picture's
+    link, which says nothing and is never shown as a summary."""
+    line = line or ""
+    return line if re.sub(r"https?://\S+", "", line).strip(" .:-") else ""
+
+
 def first_sentence(text: str) -> str:
     m = FIRST.match(text or "")
-    return (m.group(1) if m else (text or ""))[:300]
+    return says((m.group(1) if m else (text or ""))[:300])
 
 
 def _item(r: Any) -> dict:
     d = dict(r)
     d["when"] = d["published"] or d["fetched"]
     d["section_label"] = LABELS.get(d["section"] or "other", LABELS["other"])
-    d["line"] = d["summary"] or d["why"] or first_sentence(d["text"])
+    d["line"] = says(d["summary"]) or says(d["why"]) or first_sentence(d["text"])
     return d
 
 
@@ -195,7 +202,7 @@ def render(
         "today_link": s.common.link(f"/?day={page['day']}"),  # this edition as mailed, to vote on
     }
     html = ENV.get_template("mail.html").render(**ctx)
-    lines = [subject, f"Open today's edition to vote: {ctx['today_link']}", ""]
+    lines = [subject, f"Open today's edition: {ctx['today_link']}", ""]
     if lead:
         lines += ["Lead story", f"{lead['title']}  {lead['url']}", lead["line"], ""]
     for title, group in (
