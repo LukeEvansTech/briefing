@@ -18,7 +18,7 @@ def _vote(row: Any) -> dict:
     reasons = [r for r in row["reasons"].split(",") if r]
     return {
         "id": row["id"],
-        "vote": row["vote"],
+        "vote": votes.NUMBER.get(row["vote"], 0),  # the phone is sent 1, -1 or 0
         "reasons": reasons,
         "reasons_line": ", ".join(reasons) or None,  # why it is down, ready to show
         "version": row["version"],
@@ -113,7 +113,7 @@ def mount(app: Any, db: DB) -> None:
             raise api.Problem(
                 422, f"A reason goes with down and is one of: {', '.join(votes.REASONS)}"
             )
-        said = votes.vote(db, item_id, 1 if way == "up" else -1, seen, reason)
+        said = votes.vote(db, item_id, "good" if way == "up" else "bad", seen, reason)
         row = db.one("SELECT id, vote, reasons, version FROM items WHERE id = ?", item_id)
         if said == "missing" or row is None:
             raise api.Problem(404, "No such item.")

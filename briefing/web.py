@@ -44,7 +44,6 @@ NOTES = {
     "added": ("ok", "Source added."),
     "deleted": ("ok", "Source removed."),
 }
-WAYS = {"good": 1, "bad": -1}
 RUN_CODES = {
     "started": ("ok", "Started."),
     "busy": ("warn", "That job is already running."),
@@ -172,9 +171,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     ):
         # what fieldkit's rating buttons post: good, bad or bad:<reason>
         way, _, reason = rating.partition(":")
-        if way not in WAYS or (reason and (way != "bad" or reason not in votes.REASONS)):
+        if way not in votes.NUMBER or (reason and (way != "bad" or reason not in votes.REASONS)):
             raise HTTPException(400, "A vote is up or down, and a thumbs down may carry a reason.")
-        said = votes.vote(db, item_id, WAYS[way], version, reason)
+        said = votes.vote(db, item_id, way, version, reason)
         if said == "missing":
             raise pages.not_found("No such item.", "Open Today", "/")
         return redirect(back_to(back), said, f"#item-{item_id}")
@@ -335,7 +334,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     def mail_vote(fields: dict) -> tuple[str, str, str, dict[str, str]]:
         item_id, row, back, rating = mail_item(fields)
-        said, state = votes.set_vote(db, item_id, 1 if rating == "good" else -1)
+        said, state = votes.set_vote(db, item_id, rating)
         if said == "missing":
             raise HTTPException(404, "No such item.")
         if said != "saved":
@@ -347,7 +346,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         """Put back what this press replaced, only while nothing has changed since."""
         item_id, row, back, _ = mail_item(fields)
         try:
-            was, version = int(fields["was"]), int(fields["version"])
+            # an Undo page opened before votes were words carries 1, 0 or -1
+            was = {"1": "good", "0": "", "-1": "bad"}.get(fields["was"], fields["was"])
+            version = int(fields["version"])
             said = votes.restore(
                 db, item_id, was, fields.get("reasons", ""), fields.get("at", ""), version
             )

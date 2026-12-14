@@ -85,7 +85,7 @@ edition.run(db, s, "manual", mail=False, read=lambda _url: "")
 db.run("UPDATE sources SET last_error = 'HTTP 503', fail_count = 3 WHERE id = ?", sid)
 day = db.one("SELECT day FROM days")["day"]
 first = db.one("SELECT id, version FROM items WHERE lead = 1")
-votes.vote(db, first["id"], 1, first["version"])
+votes.vote(db, first["id"], "good", first["version"])
 db.run("UPDATE days SET mail_state = 'sent', mailed_at = datetime('now')")
 if len(sys.argv) > 2:
     Path(sys.argv[2]).write_text(

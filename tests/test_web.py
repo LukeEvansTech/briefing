@@ -87,7 +87,7 @@ def test_cross_site_write_refused(made):
         headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
     )
     assert r.status_code == 403
-    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 0
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] is None
 
 
 def test_vote_form_and_stale_form(made):
@@ -109,7 +109,7 @@ def test_vote_form_and_stale_form(made):
         follow_redirects=False,
     )
     assert r.headers["location"].startswith("/?note=stale")
-    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 1
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == "good"
 
 
 def test_profile_save_and_stale(made):
@@ -438,7 +438,7 @@ def test_thumbs_down_takes_a_reason_from_the_list_only(made):
     db.run("UPDATE items SET reasons = '' WHERE id = ?", ids[0])
     assert 'value="bad">Clear Bad</button>' in c.get("/").text
     assert press("bad").status_code == 303
-    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] == 0
+    assert db.one("SELECT vote FROM items WHERE id = ?", ids[0])["vote"] is None
     assert "Clear Bad" not in c.get("/").text
     assert press("bad:clickbait").status_code == 303
     assert press("good:thin").status_code == 400
@@ -662,40 +662,40 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
 
     # a prefetch, or a client that says nothing, is shown the button and records nothing
     for said in ({}, {**press, "sec-purpose": "prefetch"}):
-        assert c.get(link, headers=said).status_code == 200 and vote()["vote"] == 0
+        assert c.get(link, headers=said).status_code == 200 and vote()["vote"] is None
     assert (
         c.get(link.replace("rating=good", "rating=bad"), headers=press).status_code == 400
     )  # not ours
-    assert vote()["vote"] == 0
+    assert vote()["vote"] is None
     done = c.get(link, headers=press)
-    assert done.status_code == 200 and "is rated Good." in done.text and vote()["vote"] == 1
+    assert done.status_code == 200 and "is rated Good." in done.text and vote()["vote"] == "good"
     version = vote()["version"]
     assert c.get(link, headers=press).status_code == 200  # pressed again: it sets, never toggles
-    assert (vote()["vote"], vote()["version"]) == (1, version)
+    assert (vote()["vote"], vote()["version"]) == ("good", version)
     fields = dict(x.split("=") for x in link.split("?")[1].split("&"))
     elsewhere = {"Origin": "https://elsewhere.example", "sec-fetch-site": "cross-site"}
     assert c.post("/mail/vote", data=fields, headers=elsewhere).status_code == 403
     # Undo carries what the press replaced and the version it left
     form = dict(re.findall(r'name="(\w+)" value="([^"]*)"', done.text))
-    assert form["was"] == "0" and form["version"] == str(version)
+    assert form["was"] == "" and form["version"] == str(version)
     forged = c.post("/mail/vote", data={**form, "was": "-1"}, headers=ORIGIN)
-    assert forged.status_code == 400 and vote()["vote"] == 1  # the state is signed
+    assert forged.status_code == 400 and vote()["vote"] == "good"  # the state is signed
     # voted on since (down, with a reason, then up again): Undo leaves it alone
-    votes.vote(db, ids[0], -1, version, "thin")
-    votes.vote(db, ids[0], 1, version + 1)
+    votes.vote(db, ids[0], "bad", version, "thin")
+    votes.vote(db, ids[0], "good", version + 1)
     kept = c.post("/mail/vote", data=form, headers=ORIGIN)
-    assert "voted on since" in kept.text and vote()["vote"] == 1
+    assert "voted on since" in kept.text and vote()["vote"] == "good"
     # a press that replaces a thumbs down with a reason: Undo puts both back
-    votes.vote(db, ids[0], -1, vote()["version"])
-    votes.vote(db, ids[0], -1, vote()["version"], "thin")
+    votes.vote(db, ids[0], "bad", vote()["version"])
+    votes.vote(db, ids[0], "bad", vote()["version"], "thin")
     at = db.one("SELECT voted_at FROM items WHERE id = ?", ids[0])["voted_at"]
     again = c.get(link, headers=press)
     form = dict(re.findall(r'name="(\w+)" value="([^"]*)"', again.text))
-    assert vote()["vote"] == 1 and form["was"] == "-1" and form["reasons"] == "thin"
+    assert vote()["vote"] == "good" and form["was"] == "bad" and form["reasons"] == "thin"
     undone = c.post("/mail/vote", data=form, headers=ORIGIN)
     row = db.one("SELECT vote, reasons, voted_at FROM items WHERE id = ?", ids[0])
     assert "as it was" in undone.text
-    assert (row["vote"], row["reasons"], row["voted_at"]) == (-1, "thin", at)
+    assert (row["vote"], row["reasons"], row["voted_at"]) == ("bad", "thin", at)
     # a press that changes nothing: its Undo changes nothing either, not even the version
     same = c.get(link.replace("rating=good", "rating=bad"), headers=press)
     assert same.status_code == 400  # (not signed for down: use the mail's own down link)
@@ -703,4 +703,4 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     same = c.get(down[down.index("/mail/vote") :], headers=press)
     form, before = dict(re.findall(r'name="(\w+)" value="([^"]*)"', same.text)), vote()["version"]
     c.post("/mail/vote", data=form, headers=ORIGIN)
-    assert (vote()["vote"], vote()["version"]) == (-1, before)
+    assert (vote()["vote"], vote()["version"]) == ("bad", before)

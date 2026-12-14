@@ -46,7 +46,7 @@ def day_items(db: DB, day: str, q: Any, page: int) -> dict:
     if q.get("picks"):
         where.append("i.pick = 1")
     if q.get("unvoted"):
-        where.append("i.vote = 0")
+        where.append("i.vote IS NULL")
     cond = " AND ".join(where)  # fixed pieces; values are bound
     total = db.one(f"SELECT COUNT(*) AS n FROM items i WHERE {cond}", *args)["n"]  # nosec B608
     pg = pages.pager(page, PER_PAGE, total)
@@ -143,7 +143,7 @@ def learned(db: DB) -> dict:
     topics = store.topic_scores(db)
     votes = db.all(
         "SELECT i.id, i.title, i.url, i.day, i.vote, i.voted_at, s.title AS source_title"
-        " FROM items i JOIN sources s ON s.id = i.source_id WHERE i.vote != 0"
+        " FROM items i JOIN sources s ON s.id = i.source_id WHERE i.vote IS NOT NULL"
         " ORDER BY i.voted_at DESC LIMIT 50"
     )
     return {
