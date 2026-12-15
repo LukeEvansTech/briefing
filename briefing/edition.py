@@ -461,7 +461,10 @@ def run(
                     said = _mail(db, s, run_id, day, mail)
             finally:  # what the writer spent counts whether or not the build worked
                 store.add_spend(db, getattr(model.usage, "cost", 0.0))
-            EDITION.finish(db, run_id, alerts=said, **tell)
+            # a day built but not delivered is a failed run; the mail's reason is an error's name
+            unsent = said.removeprefix("failed: ") if said.startswith("failed") else ""
+            error = f"the mail was not sent ({unsent})" if unsent else None
+            EDITION.finish(db, run_id, alerts=said, error=error, **tell)
             return run_id, said
         except Exception as e:
             EDITION.finish(db, run_id, status="failed", error=type(e).__name__)

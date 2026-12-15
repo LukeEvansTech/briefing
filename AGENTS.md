@@ -29,10 +29,10 @@ file holds what the code does not say.
 - **No `seen` table.** Every item is stored in `items`, so what is new is a query, not a set.
 - **Alerts are about failed runs only.** `Problem: the fetch crashed` (or `the edition crashed`)
   goes when a run raises, with the error's name and never its message.
-  `Problem: the fetch failed` goes when a run ends as failed without raising, as when no source
-  could be read: once, then not again until a fetch has worked. No story is alerted on yet,
-  though `push-test` sends a test one. The mail is kept in the notification history
-  (`notify.keep`).
+  `Problem: the fetch failed` (or `the edition failed`) goes when a run ends as failed without
+  raising, because no source could be read or the day's mail was not sent: once, then not again
+  until that kind of run has worked. No story is alerted on yet, though `push-test` sends a
+  test one. The mail is kept in the notification history (`notify.keep`).
 - **Profile's lists** are written in the template: the library has no label and value list.
 - **The phone's answers** (`phone.py`) have fixtures in `tests/fixtures/phone/`, held equal to
   the routes by `tests/test_web.py`; the phone app decodes copies of them.
