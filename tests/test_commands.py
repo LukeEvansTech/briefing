@@ -155,7 +155,7 @@ def test_an_edition_whose_mail_is_not_sent_says_so_once(settings, monkeypatch):
     monkeypatch.setattr(letter.notify, "send", kept)
     monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTPServerDisconnected")
     for _ in range(2):
-        run_id, said = edition.run(db, s, rebuild=True)
+        run_id, said = edition.run(db, s, rebuild=True, read=lambda _u: "")
         assert said == "failed: SMTPServerDisconnected"
         row = db.one("SELECT status FROM edition_runs WHERE id = ?", run_id)
         assert row["status"] == "failed"
