@@ -102,6 +102,69 @@ def test_a_crashed_run_sends_a_problem_alert(settings, monkeypatch):
     ]
 
 
+def test_a_fetch_that_reads_no_source_says_so_once(settings, monkeypatch):
+    from briefing import letter
+    from briefing.feeds import FeedError
+
+    s = settings(BRIEFING_FAKE_LLM="1")  # sorting works, and does not make the fetch any better
+    db = open_db(s.common.db_path)
+    first = data.source(db)
+    data.source(db, "Other", "https://other.example/feed")
+    alerts = []
+
+    def kept(_urls, title, body, *_a, **_k):
+        alerts.append((title, body.split(". ")[0]))
+        return "sent"
+
+    class Reader:
+        def __init__(self, *errors):
+            self.errors = errors
+
+        def read(self, src):
+            error = self.errors[src["id"] != first]
+            if error:
+                raise FeedError(error)
+            return data.entries(1), None, None
+
+    monkeypatch.setattr(letter.notify, "send", kept)
+    down = Reader("HTTP 503", "HTTP 503")
+    fetch.run(db, s, reader=down)
+    fetch.run(db, s, reader=down)  # still down: already told
+    assert alerts == [("Problem: the fetch failed", "Reason: HTTP 503")]
+    fetch.sort_only(db, s)  # reads no source, so the fetch is still down
+    fetch.run(db, s, reader=down)
+    assert len(alerts) == 1
+    fetch.run(db, s, reader=Reader("HTTP 503", None))  # one source read is a fetch that worked
+    assert len(alerts) == 1
+    fetch.run(db, s, reader=Reader("HTTP 503", "HTTP 404"))
+    assert alerts[1:] == [("Problem: the fetch failed", "Reason: all 2 sources failed")]
+
+
+def test_an_edition_that_fails_without_raising_says_so_unless_quiet(settings, monkeypatch):
+    from briefing import edition, letter
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    alerts = []
+
+    def kept(_urls, title, body, link, *_a, **_k):
+        alerts.append((title, body.split(". ")[0], link))
+        return "sent"
+
+    def nothing_read(db, _s, run_id, *_a):
+        edition.EDITION.source(db, run_id, "candidates", None, "no items")
+        return edition.NOTHING_TO_BUILD
+
+    monkeypatch.setattr(letter.notify, "send", kept)
+    monkeypatch.setattr(edition, "_sort", lambda *_a: 0)
+    monkeypatch.setattr(edition, "_build", nothing_read)
+    edition.run(db, s, mail=False)
+    assert not alerts
+    edition.run(db, s)
+    edition.run(db, s)
+    assert alerts == [("Problem: the edition failed", "Reason: no items", "/runs/editions")]
+
+
 def test_push_test_reports_when_no_phone_is_signed_up(settings, capsys):
     settings()
     assert cli.main(["push-test"]) == 0
