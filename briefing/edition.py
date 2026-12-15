@@ -467,9 +467,9 @@ def run(
             EDITION.finish(db, run_id, alerts=said, error=error, **tell)
             return run_id, said
         except Exception as e:
-            EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
-            if mail:
+            if mail:  # the alert first: a write that fails (a full disk) must not silence it
                 notify.crashed(db, s.common, e, noun="edition", path="/runs/editions")
+            EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
             raise
 
 
