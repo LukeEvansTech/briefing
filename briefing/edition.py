@@ -440,10 +440,16 @@ def run(
             return 0, "busy"
         EDITION.mark_interrupted(db)
         run_id = EDITION.start(db, trigger)
+        # a build by hand with --no-mail tells no one
+        tell: dict[str, Any] = {
+            "common": s.common if mail else None,
+            "noun": "edition",
+            "path": "/runs/editions",
+        }
         try:
             day = day or today(s.common.timezone)
             if built(db, day) and not rebuild:
-                EDITION.finish(db, run_id, status="success", alerts=f"{day} already built")
+                EDITION.finish(db, run_id, "success", f"{day} already built", **tell)
                 return run_id, ALREADY
             # always now, a rebuild too: it takes the day's own items wherever they were fetched
             anchor = runs.now()
@@ -455,11 +461,14 @@ def run(
                     said = _mail(db, s, run_id, day, mail)
             finally:  # what the writer spent counts whether or not the build worked
                 store.add_spend(db, getattr(model.usage, "cost", 0.0))
-            EDITION.finish(db, run_id, alerts=said)
+            # a day built but not delivered is a failed run; the mail's reason is an error's name
+            unsent = said.removeprefix("failed: ") if said.startswith("failed") else ""
+            error = f"the mail was not sent ({unsent})" if unsent else None
+            EDITION.finish(db, run_id, alerts=said, error=error, **tell)
             return run_id, said
         except Exception as e:
             EDITION.finish(db, run_id, status="failed", error=type(e).__name__)
-            if mail:  # a build by hand with --no-mail tells no one
+            if mail:
                 notify.crashed(db, s.common, e, noun="edition", path="/runs/editions")
             raise
 

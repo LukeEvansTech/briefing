@@ -102,6 +102,67 @@ def test_a_crashed_run_sends_a_problem_alert(settings, monkeypatch):
     ]
 
 
+def test_a_fetch_that_reads_no_source_says_so_once(settings, monkeypatch):
+    from briefing import letter
+    from briefing.feeds import FeedError
+
+    s = settings(BRIEFING_FAKE_LLM="1")  # sorting works, and does not make the fetch any better
+    db = open_db(s.common.db_path)
+    first = data.source(db)
+    data.source(db, "Other", "https://other.example/feed")
+    alerts = []
+
+    def kept(_urls, title, body, *_a, **_k):
+        alerts.append((title, body.split(". ")[0]))
+        return "sent"
+
+    class Reader:
+        def __init__(self, *errors):
+            self.errors = errors
+
+        def read(self, src):
+            error = self.errors[src["id"] != first]
+            if error:
+                raise FeedError(error)
+            return data.entries(1), None, None
+
+    monkeypatch.setattr(letter.notify, "send", kept)
+    down = Reader("HTTP 503", "HTTP 503")
+    fetch.run(db, s, reader=down)
+    fetch.run(db, s, reader=down)  # still down: already told
+    assert alerts == [("Problem: the fetch failed", "Reason: HTTP 503")]
+    fetch.sort_only(db, s)  # reads no source, so the fetch is still down
+    fetch.run(db, s, reader=down)
+    assert len(alerts) == 1
+    fetch.run(db, s, reader=Reader("HTTP 503", None))  # one source read is a fetch that worked
+    assert len(alerts) == 1
+    fetch.run(db, s, reader=Reader("HTTP 503", "HTTP 404"))
+    assert alerts[1:] == [("Problem: the fetch failed", "Reason: all 2 sources failed")]
+
+
+def test_an_edition_whose_mail_is_not_sent_says_so_once(settings, monkeypatch):
+    from briefing import edition, letter
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    fetch.store(db, data.source(db), data.entries(3))
+    alerts = []
+
+    def kept(_urls, title, body, link, *_a, **_k):
+        alerts.append((title, body.split(". ")[0], link))
+        return "sent"
+
+    monkeypatch.setattr(letter.notify, "send", kept)
+    monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTPServerDisconnected")
+    for _ in range(2):
+        run_id, said = edition.run(db, s, rebuild=True, read=lambda _u: "")
+        assert said == "failed: SMTPServerDisconnected"
+        row = db.one("SELECT status FROM edition_runs WHERE id = ?", run_id)
+        assert row["status"] == "failed"
+    reason = "Reason: the mail was not sent (SMTPServerDisconnected)"
+    assert alerts == [("Problem: the edition failed", reason, "/runs/editions")]
+
+
 def test_push_test_reports_when_no_phone_is_signed_up(settings, capsys):
     settings()
     assert cli.main(["push-test"]) == 0

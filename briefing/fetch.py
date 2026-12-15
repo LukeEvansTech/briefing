@@ -147,7 +147,8 @@ def reddit_since(db: DB, s: Settings, now: dt.datetime | None = None) -> str | N
     restart past the edition time still reads before the catch-up builds today's).
     So each source is read once for each edition, by the first fetch in its window, and again
     only after a failed read."""
-    from . import edition  # pylint: disable=import-outside-toplevel  # edition imports this
+    # edition imports this module
+    from . import edition  # pylint: disable=import-outside-toplevel,cyclic-import
 
     now = now or dt.datetime.now(dt.timezone.utc)
     tz = s.common.timezone
@@ -267,7 +268,8 @@ def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
 def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, model: Any) -> int:
     run_id = FETCH.start(db, trigger)
     try:
-        read_any = tried = False
+        read_any = False
+        errors: list[str] = []
         for src in sources(db, s, only):
             began = time.monotonic()
             try:
@@ -280,12 +282,18 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
                 FETCH.source(db, run_id, f"{name} removed while being read", 0)
                 continue
             FETCH.source(db, run_id, name, added, error, time.monotonic() - began)
-            tried, read_any = True, read_any or error is None
+            if error is None:
+                read_any = True
+            else:
+                errors.append(error)
         if s.llm_on:
             sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
         # Sorting what was stored before does not make a fetch in which every source failed
         # any less failed.
-        FETCH.finish(db, run_id, status="failed" if tried and not read_any else None)
+        why = None
+        if errors and not read_any:
+            why = errors[0] if len(set(errors)) == 1 else f"all {len(errors)} sources failed"
+        FETCH.finish(db, run_id, error=why, common=s.common, noun="fetch")
     except Exception as e:
         FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
         notify.crashed(db, s.common, e, noun="fetch")
@@ -325,7 +333,8 @@ def sort_only(db: DB, s: Settings, model: Any = None) -> int:
         run_id = FETCH.start(db, SORT)
         try:
             sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
-            FETCH.finish(db, run_id)
+            # its own noun: a sort reads no source, so it must not clear a failed fetch's mark
+            FETCH.finish(db, run_id, common=s.common, noun="sort")
         except Exception as e:
             FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
             raise
