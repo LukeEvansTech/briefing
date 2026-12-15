@@ -52,10 +52,10 @@ def _item(i: dict, tag: str = "") -> dict:
     }
 
 
-def today(db: DB) -> dict:
-    """The newest edition that has items, grouped as the Today page groups it."""
-    newest = db.one(f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1")
-    if newest is None:
+def today(db: DB, day: str = "") -> dict:
+    """The edition of ``day``, or the newest, grouped as the Today page groups it."""
+    row = view.edition(db, day)
+    if row is None:
         return {
             "day": None,
             "title": None,
@@ -66,7 +66,7 @@ def today(db: DB) -> dict:
             "groups": [],
             "rest": 0,
         }
-    page = letter.content(db, newest["day"])
+    page = letter.content(db, row["day"])
     groups = [
         ("Lead story", [_item(page["lead"])] if page["lead"] else []),
         ("For your customers", [_item(i) for i in page["customers"]]),
@@ -76,10 +76,10 @@ def today(db: DB) -> dict:
         ),
         *((label, [_item(i) for i in members]) for _, label, members in page["sections"]),
     ]
-    title, note, rest = pages.day(newest["day"]), newest["mail_state"] or "not mailed", page["rest"]
+    title, note, rest = pages.day(row["day"]), row["mail_state"] or "not mailed", page["rest"]
     more = f"{pages.count(rest, 'more item', 'more items')} on the web" if rest else ""
     return {
-        "day": newest["day"],
+        "day": row["day"],
         "title": title,
         "note": note,
         "footer": " · ".join(x for x in (title, note, more) if x),
@@ -92,8 +92,8 @@ def today(db: DB) -> dict:
 
 def mount(app: Any, db: DB) -> None:
     @app.get(f"{api.PREFIX}/today")
-    def _today() -> dict:
-        return today(db)
+    def _today(day: str = "") -> dict:
+        return today(db, day)
 
     @app.get(f"{api.PREFIX}/items/{{item_id}}/picture")
     def _picture(item_id: int, request: Request) -> Response:

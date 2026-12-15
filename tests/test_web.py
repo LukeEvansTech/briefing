@@ -4,10 +4,12 @@ import json
 import os
 import re
 from dataclasses import replace
+from html import unescape
 from pathlib import Path
 
 from briefing import edition, letter, sources, view, votes
 from briefing.db import EDITION, FETCH
+from fieldkit import verdict
 
 from . import data
 from .conftest import HOST
@@ -457,6 +459,30 @@ def test_the_mail_link_opens_that_days_edition(made):
     assert f'name="back" value="/?day={day}"' in page  # a vote comes back to the same edition
     assert 'href="/days/2999-01-01"' in c.get("/?day=1999-01-01").text  # unknown: the newest
 
+    # the button itself, a day late: the same edition in a browser and in the phone app
+    _subject, html, text = letter.render(s, letter.content(db, day), db=db)
+    button = unescape(re.findall(r'href="([^"]*/open\?[^"]*)"', html)[0])
+    assert button in text
+    button = button[button.index("/open?") :]
+
+    def lands(agent):
+        got = c.get(button, headers={"User-Agent": agent}, follow_redirects=False)
+        assert got.status_code == 302
+        return got.headers["location"]
+
+    assert lands("Mozilla/5.0 (Macintosh)") == f"/?day={day}"
+    assert lands("Mozilla/5.0 (iPhone)") == f"briefing://open?path=days%2F{day}"
+
+    # every mailed story can be rated there, reasons included, on the page and on the phone
+    mailed = {r["id"] for r in db.all("SELECT id FROM items WHERE day = ? AND pick = 1", day)}
+    assert mailed and all(f'action="/items/{i}/vote"' in page for i in mailed)
+    assert 'value="bad:thin"' in page
+    phone = c.get(f"/api/v1/today?day={day}").json()
+    assert phone["day"] == day and "thin" in phone["reasons"]
+    assert {i["id"] for g in phone["groups"] for i in g["items"]} == mailed
+    for other in ("", "?day=", "?day=1999-01-01", "?day=nonsense"):
+        assert c.get(f"/api/v1/today{other}").json()["day"] == "2999-01-01", other
+
 
 def test_the_phone_reads_today_and_votes(made):
     c, db, s = made
@@ -646,13 +672,14 @@ def test_a_reddit_address_opens_in_the_chosen_client(made):
     assert "narwhal://" not in html  # a mail client drops a link that is not http(s)
 
 
-def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
+def test_a_thumb_pressed_in_a_mail_already_sent_still_sets_the_vote(made):
     c, db, s = made
     _, ids = built(db, s)
     page = letter.content(db, db.one("SELECT day FROM days")["day"])
     _subject, html, _text = letter.render(s, page, db=db)
-    assert html.count(">Good</a>") == html.count(">Bad</a>") == 3
-    up = page["lead"]["choices"][0][1]
+    assert letter.VOTE not in html and ">Good<" not in html and ">Bad<" not in html
+    choices = verdict.mail(db, s.common, letter.VOTE, item=ids[0])  # as sent until 2026-12-15
+    up = choices[0][1]
     link = up[up.index("/mail/vote") :]
     press = {"sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate"}
     press |= {"sec-fetch-dest": "document", "sec-fetch-user": "?1"}
@@ -699,7 +726,7 @@ def test_a_thumb_pressed_in_the_mail_sets_the_vote_once(made):
     # a press that changes nothing: its Undo changes nothing either, not even the version
     same = c.get(link.replace("rating=good", "rating=bad"), headers=press)
     assert same.status_code == 400  # (not signed for down: use the mail's own down link)
-    down = page["lead"]["choices"][1][1]
+    down = choices[1][1]
     same = c.get(down[down.index("/mail/vote") :], headers=press)
     form, before = dict(re.findall(r'name="(\w+)" value="([^"]*)"', same.text)), vote()["version"]
     c.post("/mail/vote", data=form, headers=ORIGIN)

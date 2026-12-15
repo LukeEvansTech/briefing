@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, guard, metrics, pages, reddit, runs, scheduler, verdict
+from fieldkit import api, design, guard, mail, metrics, pages, reddit, runs, scheduler, verdict
 from fieldkit.db import DB
 
 from . import db as store
@@ -104,7 +104,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             f"SELECT * FROM {FETCH.runs} WHERE trigger != ? ORDER BY id DESC LIMIT 1",  # nosec B608
             fetch.SORT,
         )
-        made = db.one(f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1")
+        made = view.edition(db)
         items = [
             pages.run_item(
                 last, runs.busy(db, FETCH_LOCK), "Last fetch", "Fetching now", "No fetch yet"
@@ -133,12 +133,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     @app.get("/", response_class=HTMLResponse)
     def today(request: Request, day: str = ""):
         # ?day= is the mail's link: that edition as mailed, so every mailed story can be voted on
-        asked = db.one("SELECT * FROM days WHERE day = ?", day) if DAY.fullmatch(day) else None
-        newest = asked or db.one(
-            f"SELECT * FROM days d WHERE {view.HAS_ITEMS} ORDER BY day DESC LIMIT 1"
-        )
-        found = letter.content(db, newest["day"]) if newest else None
-        return page(request, "today.html", "today", day=newest, page=found)
+        row = view.edition(db, day)
+        found = letter.content(db, row["day"]) if row else None
+        return page(request, "today.html", "today", day=row, page=found)
 
     @app.get("/days", response_class=HTMLResponse)
     def days(request: Request):
@@ -360,6 +357,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             return "Not undone", f"{row['title']} has been voted on since.", back
         return "Undone", f"{row['title']} is as it was before the press.", back
 
+    mail.open_page(app, tpl)  # the mail's "Open in Briefing" button
+
+    # Only for mails sent before 2026-12-16: remove after 2027-01-15, with ``letter.VOTE``.
     # A thumb pressed in the mail: a signed link, recorded only when a person opens it. Undo
     # carries what the press replaced and the version it left, so it undoes that press only.
     pages.mail_action(app, tpl, db=db, path=letter.VOTE, act=mail_vote, undo=mail_undo)

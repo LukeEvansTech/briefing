@@ -23,7 +23,7 @@ items up and down.
   edition while they are still inside the 36 hours), picks up to 25 (each section's best two
   scored 40 or more first, then the rest by score, at most 5 a section), summarises each
   from its article (or the feed text when the page cannot be read), keeps the picture the
-  page names for itself, and mails the day: the lead story, For your customers, Affects your kit,
+  page names for itself, and mails the day, under one "Open in Briefing" button: the lead story, For your customers, Affects your kit,
   then the picks by section and a link to the day page.
 - **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
   (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,
