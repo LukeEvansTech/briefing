@@ -102,6 +102,26 @@ def test_a_crashed_run_sends_a_problem_alert(settings, monkeypatch):
     ]
 
 
+def test_a_crash_is_told_even_when_the_run_cannot_be_closed(settings, monkeypatch):
+    import pytest
+    from briefing import edition, letter
+    from fieldkit import runs
+
+    s = settings()
+    db = open_db(s.common.db_path)
+    alerts = []
+
+    def full(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(letter.notify, "send", lambda _u, title, *_a, **_k: alerts.append(title))
+    monkeypatch.setattr(runs.Ledger, "finish", full)
+    for run in (fetch.run, edition.run):
+        with pytest.raises(OSError):
+            run(db, s)
+    assert alerts == ["Problem: the fetch crashed", "Problem: the edition crashed"]
+
+
 def test_a_fetch_that_reads_no_source_says_so_once(settings, monkeypatch):
     from briefing import letter
     from briefing.feeds import FeedError

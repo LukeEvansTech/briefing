@@ -295,8 +295,9 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
             why = errors[0] if len(set(errors)) == 1 else f"all {len(errors)} sources failed"
         FETCH.finish(db, run_id, error=why, common=s.common, noun="fetch")
     except Exception as e:
-        FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
+        # the alert first: a write that fails (a full disk) must not silence it
         notify.crashed(db, s.common, e, noun="fetch")
+        FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
         raise
     return run_id
 
