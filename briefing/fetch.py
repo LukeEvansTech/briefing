@@ -147,7 +147,8 @@ def reddit_since(db: DB, s: Settings, now: dt.datetime | None = None) -> str | N
     restart past the edition time still reads before the catch-up builds today's).
     So each source is read once for each edition, by the first fetch in its window, and again
     only after a failed read."""
-    from . import edition  # pylint: disable=import-outside-toplevel  # edition imports this
+    # edition imports this module
+    from . import edition  # pylint: disable=import-outside-toplevel,cyclic-import
 
     now = now or dt.datetime.now(dt.timezone.utc)
     tz = s.common.timezone
