@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fieldkit import design, mail, notify, reddit, runs, verdict
+from fieldkit import design, mail, notify, reddit, runs
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image
@@ -170,15 +170,14 @@ def small(jpeg: bytes | None) -> int:
     return width if width < SMALL else 0
 
 
-VOTE = "/mail/vote"  # the route a thumb pressed in the mail opens (web.py)
+VOTE = "/mail/vote"  # the route a thumb in a mail sent before 2026-12-16 opens (web.py)
 
 
 def render(
     s: Settings, page: dict, photos: mail.Photos | None = None, db: DB | None = None
 ) -> tuple[str, str, str]:
     """(subject, html, text) of the day's mail; its pictures are added to ``photos``. Given
-    ``db``, each story has Good and Bad to press in the mail (signed links) and a Reddit address
-    opens in the chosen Reddit client."""
+    ``db``, a Reddit address opens in the chosen Reddit client."""
     photos = photos or mail.Photos("briefing")
     chosen = reddit.client(db) if db is not None else None  # read once for the whole mail
     shown = [page["lead"]] if page["lead"] else []
@@ -187,13 +186,13 @@ def render(
     ):
         photos.add(str(i["id"]), i.get("image"))
         if db is not None:
-            i["choices"] = verdict.mail(db, s.common, VOTE, item=i["id"])
             # a Reddit address goes by this app's opening page when a client is chosen
             for o in [i, *(i.get("also") or [])]:
                 o["url"] = reddit.link(db, s.common, o["url"], chosen)
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
     when = dt.date.fromisoformat(page["day"])
+    here = f"/?day={page['day']}"  # this edition as mailed, to vote on
     ctx = {
         **page,
         "d": design.mail(IDENTITY),
@@ -201,10 +200,11 @@ def render(
         "subject": subject,
         "date": f"{when:%a} {when.day} {when:%b %Y}",
         "day_link": s.common.link(f"/days/{page['day']}"),
-        "today_link": s.common.link(f"/?day={page['day']}"),  # this edition as mailed, to vote on
+        # the phone app opens "days/<day>" as that day's edition
+        "open_link": mail.open_link(s.common, here, f"days/{page['day']}"),
     }
     html = ENV.get_template("mail.html").render(**ctx)
-    lines = [subject, f"Open today's edition: {ctx['today_link']}", ""]
+    lines = [subject, f"Open in Briefing: {ctx['open_link']}", ""]
     if lead:
         lines += ["Lead story", f"{lead['title']}  {lead['url']}", lead["line"], ""]
     for title, group in (

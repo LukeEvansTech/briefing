@@ -225,9 +225,10 @@ def test_mail_order_and_links(settings, db):
     assert "evil.example" not in html and "evil.example" not in text
     links = set(__import__("re").findall(r'href="([^"]+)"', html))
     stored = {r["url"] for r in db.all("SELECT url FROM items")}
-    vote_here = f"https://briefing.example.test/?day={day}"
-    assert links <= stored | {f"https://briefing.example.test/days/{day}", vote_here}
-    assert html.index(vote_here) < html.index("Lead story")  # the vote link comes first
+    button = f"https://briefing.example.test/open?to=%2F%3Fday%3D{day}&amp;phone=days%2F{day}"
+    assert links <= stored | {f"https://briefing.example.test/days/{day}", button}
+    assert html.count(button) == 1 and "Open in Briefing" in html
+    assert html.index(button) < html.index("Lead story")  # the button comes first
 
 
 def test_mail_is_short_one_sentence_a_story_and_a_capped_kit_block(settings, db):

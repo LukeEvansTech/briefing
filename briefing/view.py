@@ -102,6 +102,14 @@ def search(db: DB, text: str, page: int) -> dict:
 HAS_ITEMS = "EXISTS (SELECT 1 FROM items i WHERE i.day = d.day)"
 
 
+def edition(db: DB, day: str = "") -> Any:
+    """The edition of ``day``, as its mail's button asks; the newest for no day or an unknown one."""
+    asked = db.one("SELECT * FROM days WHERE day = ?", day) if day else None
+    return asked or db.one(
+        f"SELECT * FROM days d WHERE {HAS_ITEMS} ORDER BY day DESC LIMIT 1"  # nosec B608
+    )
+
+
 def days(db: DB, page: int) -> dict:
     total = db.one(f"SELECT COUNT(*) AS n FROM days d WHERE {HAS_ITEMS}")["n"]  # nosec B608
     pg = pages.pager(page, PER_PAGE, total)
