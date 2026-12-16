@@ -357,7 +357,8 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             return "Not undone", f"{row['title']} has been voted on since.", back
         return "Undone", f"{row['title']} is as it was before the press.", back
 
-    mail.open_page(app, tpl)  # the mail's "Open in Briefing" button
+    # the mail's "Open in Briefing" button; the phone app opens its links from 0.8.0 on
+    mail.open_page(app, tpl, db=db, since="0.8.0")
 
     # Only for mails sent before 2026-12-16: remove after 2027-01-15, with ``letter.VOTE``.
     # A thumb pressed in the mail: a signed link, recorded only when a person opens it. Undo
