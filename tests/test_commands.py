@@ -183,6 +183,66 @@ def test_an_edition_whose_mail_is_not_sent_says_so_once(settings, monkeypatch):
     assert alerts == [("Problem: the edition failed", reason, "/runs/editions")]
 
 
+def four_days(db, run):
+    """Run it on four days in a row: each run so far is moved a day back after it."""
+    for _ in range(4):
+        run()
+        for table in ("fetch_runs", "edition_runs"):
+            db.run(f"UPDATE {table} SET started = datetime(started, '-1 day')")
+
+
+def test_a_feed_down_for_three_days_is_told_by_its_title(settings, monkeypatch):
+    from briefing.feeds import FeedError
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    good = data.source(db)
+    data.source(db, "Sample Feed", "https://a.example/feed")
+    data.source(db, "https://b.example/private-key/feed", "https://b.example/private-key/feed")
+    data.source(db, "https://[draft]", "https://e.example/feed")
+    twins = [data.source(db, "Twin", f"https://{n}.example/feed") for n in ("c", "d")]
+    alerts = []
+    down = set(range(1, 10)) - {good}
+
+    class Reader:
+        def read(self, src):
+            if src["id"] in down:
+                raise FeedError("HTTP 503")
+            return data.entries(1), None, None
+
+    monkeypatch.setattr(
+        "fieldkit.notify._apprise", lambda _u, *said: alerts.append(said[:2]) or "sent"
+    )
+    four_days(db, lambda: fetch.run(db, s, reader=Reader()))
+    names = f"A feed, Sample Feed, Twin (#{twins[0]}), Twin (#{twins[1]}), b.example"
+    end = ". No more alerts about each until it has worked again."
+    assert alerts == [("Problem: 5 sources have failed for 3 days", names + end)]
+
+    # every feed down: the failed fetch says so, and sorting does not count as a feed read
+    alerts.clear()
+    db.run("DELETE FROM fetch_runs")
+    db.run("DELETE FROM fetch_run_sources")
+    db.run("DELETE FROM kv WHERE key LIKE 'fk_fail%'")
+    down.add(good)
+    four_days(db, lambda: fetch.run(db, s, reader=Reader()))
+    assert [title for title, _ in alerts] == ["Problem: the fetch failed"]
+
+
+def test_a_mail_that_fails_for_days_is_told_once(settings, monkeypatch):
+    from briefing import edition, letter
+
+    s = settings(BRIEFING_FAKE_LLM="1")
+    db = open_db(s.common.db_path)
+    fetch.store(db, data.source(db), data.entries(3))
+    alerts = []
+    monkeypatch.setattr(
+        "fieldkit.notify._apprise", lambda _u, title, *_a: alerts.append(title) or "sent"
+    )
+    monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTPServerDisconnected")
+    four_days(db, lambda: edition.run(db, s, rebuild=True, read=lambda _u: ""))
+    assert alerts == ["Problem: the edition failed"]
+
+
 def test_push_test_reports_when_no_phone_is_signed_up(settings, capsys):
     settings()
     assert cli.main(["push-test"]) == 0

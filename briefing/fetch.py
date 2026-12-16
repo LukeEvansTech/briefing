@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 import time
-from typing import Any
+import urllib.parse
+from collections import Counter
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
@@ -265,6 +268,28 @@ def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
     return runs.begin(db, lambda t: run(db, s, t) > 0, trigger, name=FETCH_LOCK)
 
 
+def plain_names(db: DB) -> Callable[[str], str | None]:
+    """For an alert: a ledger row's name to its feed's title now, or None for a stage such as
+    ``sorting``. Feeds that share a title keep their number."""
+    names: dict[int, str] = {}
+    for r in db.all("SELECT id, title FROM sources"):
+        title = r["title"]
+        if "://" in title:  # added without a title, so named after an address that may hold a key
+            try:
+                title = urllib.parse.urlsplit(title).hostname or "A feed"
+            except ValueError:
+                title = "A feed"
+        names[r["id"]] = title
+    shared = Counter(names.values())
+
+    def name(row: str) -> str | None:
+        found = re.search(r" \(#(\d+)\)$", row)
+        title = names.get(int(found[1])) if found else None
+        return f"{title} (#{found[1]})" if found and title and shared[title] > 1 else title
+
+    return name
+
+
 def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, model: Any) -> int:
     run_id = FETCH.start(db, trigger)
     try:
@@ -293,7 +318,7 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
         why = None
         if errors and not read_any:
             why = errors[0] if len(set(errors)) == 1 else f"all {len(errors)} sources failed"
-        FETCH.finish(db, run_id, error=why, common=s.common, noun="fetch")
+        FETCH.finish(db, run_id, error=why, common=s.common, noun="fetch", shown=plain_names(db))
     except Exception as e:
         # the alert first: a write that fails (a full disk) must not silence it
         notify.crashed(db, s.common, e, noun="fetch")
@@ -335,7 +360,7 @@ def sort_only(db: DB, s: Settings, model: Any = None) -> int:
         try:
             sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
             # its own noun: a sort reads no source, so it must not clear a failed fetch's mark
-            FETCH.finish(db, run_id, common=s.common, noun="sort")
+            FETCH.finish(db, run_id, common=s.common, noun="sort", shown=lambda _row: None)
         except Exception as e:
             FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
             raise
