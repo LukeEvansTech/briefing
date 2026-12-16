@@ -445,6 +445,7 @@ def run(
             "common": s.common if mail else None,
             "noun": "edition",
             "path": "/runs/editions",
+            "shown": lambda _row: None,  # its rows are stages, which the run's own alert covers
         }
         try:
             day = day or today(s.common.timezone)
