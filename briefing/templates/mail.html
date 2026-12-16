@@ -21,5 +21,6 @@
   {{ m.section(d, label) }}
   {% for i in members %}{{ story(i) }}{% endfor %}
   {% endfor %}
-  {{ m.end(d, [rest ~ " more " ~ ("item" if rest == 1 else "items") ~ " on the day page."], day_link, "Open the day") }}
+  {{ m.note(d, rest ~ " more " ~ ("item" if rest == 1 else "items") ~ " on the day page.") }}
+  {{ m.end(d, web=day_link, label="Open the day") }}
 {% endcall %}

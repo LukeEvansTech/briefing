@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 
 from briefing import edition, feeds, letter
 from briefing.db import save_text
@@ -229,6 +230,9 @@ def test_mail_order_and_links(settings, db):
     assert links <= stored | {f"https://briefing.example.test/days/{day}", button}
     assert html.count(button) == 1 and "Open in Briefing" in html
     assert html.index(button) < html.index("Lead story")  # the button comes first
+    # what the mail left out is said; how the sources did is not
+    assert re.search(r"\d+ more items? on the day page\.", html)
+    assert not re.search(r"feeds? failed|sources?\b", html + text, re.I)
 
 
 def test_mail_is_short_one_sentence_a_story_and_a_capped_kit_block(settings, db):
