@@ -265,20 +265,6 @@ def empty(page: dict) -> bool:
 UNCONFIRMED = "failed: delivery unconfirmed"
 
 
-def retryable(state: str) -> bool:
-    """Only retry if the relay could not have accepted any recipient.
-    A disconnect, timeout or partial refusal needs a manual delivery check."""
-    return state in {
-        "failed: SMTPRecipientsRefused",
-        "failed: SMTPSenderRefused",
-        "failed: SMTPConnectError",
-        "failed: SMTPDataError",
-        "failed: SMTPHeloError",
-        "failed: ConnectionRefusedError",
-        "failed: gaierror",
-    }
-
-
 def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
     """Mail the day; its state (``sent``, ``off``, ``failed: ...`` or nothing to send),
     recorded on the day."""

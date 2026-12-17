@@ -7,8 +7,10 @@ import pytest
 from briefing import config
 from briefing.db import open_db
 from fastapi.testclient import TestClient
+from fieldkit import testing
 
 HOST = "briefing.example.test"
+offline = pytest.fixture(autouse=True)(testing.offline)
 
 
 @pytest.fixture
