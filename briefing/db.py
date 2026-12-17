@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from fieldkit import llm_cache, runs
+from fieldkit import editions, llm_cache, runs
 from fieldkit.db import DB, add_column
 
 FETCH = runs.Ledger(prefix="fetch_")
@@ -23,7 +23,7 @@ FETCH_LOCK, EDITION_LOCK = "fetch", "edition"
 SCORE_CAP = 20.0  # a learned score stays within plus or minus this
 TEXTS = ("profile", "kit", "customer")  # the owner's own text, each saved with a version
 
-SCHEMA = FETCH.schema + EDITION.schema + llm_cache.SCHEMA + """
+SCHEMA = FETCH.schema + EDITION.schema + llm_cache.SCHEMA + editions.SCHEMA + """
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused, so an old form cannot match a new row
     kind TEXT NOT NULL CHECK (kind IN ('rss', 'reddit')),
@@ -106,6 +106,7 @@ END;
 
 def migrate(c: sqlite3.Connection) -> None:
     """Columns added after the first release go here, one ``add_column`` each."""
+    add_column(c, "days", "mail_edition", "INTEGER")
     add_column(c, "items", "image", "BLOB")
     add_column(c, "items", "picture", "TEXT NOT NULL DEFAULT ''")  # its address; image is the bytes
     add_column(c, "items", "reasons", "TEXT NOT NULL DEFAULT ''")

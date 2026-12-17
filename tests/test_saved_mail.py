@@ -1,0 +1,90 @@
+"""Rebuilding one day must preserve the selection behind a link already in an inbox."""
+
+import re
+
+from briefing import edition, letter
+from briefing.db import open_db
+
+from . import data
+from .conftest import HOST
+from .test_edition import answer, sorted_items
+
+DAY = "2026-12-10"
+
+
+def _settings(settings):
+    return settings(
+        BRIEFING_PUBLIC_URL=f"https://{HOST}",
+        BRIEFING_SMTP_HOST="mail.example.test",
+        BRIEFING_MAIL_FROM="from@example.test",
+        BRIEFING_MAIL_TO="to@example.test",
+    )
+
+
+def _build(db, s, again=False):
+    edition.run(
+        db, s, day=DAY, model=data.Model(answer), read=lambda _: "", rebuild=again, mail=False
+    )
+
+
+def _ids(page):
+    return [story["id"] for group in page["groups"] for story in group["items"]]
+
+
+def test_a_rebuild_keeps_both_links_and_never_substitutes_the_newest(made, settings):
+    client, db, _ = made
+    s = _settings(settings)
+    original = sorted_items(db, 1)
+    links = []
+
+    def send(*args):
+        # The link already works in a different connection, even if the send never returns.
+        path = args[6].splitlines()[1].removeprefix(f"Open in Briefing: https://{HOST}")
+        target = client.get(path, follow_redirects=False).headers["location"]
+        assert client.get("/api/v1" + target).status_code == 200
+        links.append(path)
+        return "sent"
+
+    _build(db, s)
+    assert not db.one("SELECT 1 FROM mail_editions")
+    assert letter.deliver(db, s, DAY, send=send) == "sent"
+    sid = data.source(db, "Later", "https://later.example/feed")
+    new = data.items(db, sid, data.entries(1, prefix="Later"))[0]
+    db.run(
+        "UPDATE items SET sorted_at = fetched, section = 'ai', story = 'later' WHERE id = ?", new
+    )
+    _build(db, s, again=True)
+    assert letter.deliver(db, s, DAY, send=send) == "sent"
+    assert len(set(links)) == 2
+    for n, expected in enumerate((original, [*original, new]), 1):
+        path = f"/editions/{n}"
+        web = client.get(links[n - 1], headers={"user-agent": "iPhone"})
+        assert web.status_code == 200 and f"briefing://open?path=editions%2F{n}" in web.text
+        assert [int(i) for i in re.findall(r'id="item-(\d+)"', web.text)] == expected
+        assert "/vote" not in web.text and "Rate this story" in web.text
+        assert _ids(client.get("/api/v1" + path).json()) == expected
+    assert _ids(client.get("/api/v1/today").json()) == [*original, new]
+    db.run("DELETE FROM sources WHERE id != ?", sid)
+    for n, expected in [(1, []), (2, [new])]:
+        page = client.get(f"/api/v1/editions/{n}").json()
+        assert _ids(page) == expected
+        assert "1 story from this email is no longer available." == page["note"]
+        assert page["note"] in client.get(f"/editions/{n}").text
+    for key in ("999", "1.5", "-1", "9" * 100):
+        assert client.get(f"/editions/{key}").status_code == 404
+        assert client.get(f"/api/v1/editions/{key}").status_code == 404
+
+
+def test_a_rejected_retry_reuses_its_link_only_for_the_same_selection(made, settings):
+    _, db, _ = made
+    s = _settings(settings)
+    ids = sorted_items(db, 3)
+    _build(db, s)
+    for _ in range(2):
+        letter.deliver(open_db(db.path), s, DAY, send=lambda *_: "failed: SMTPRecipientsRefused")
+    assert len(db.all("SELECT id FROM mail_editions")) == 1
+    db.run("DELETE FROM items WHERE id = ?", ids[0])
+    letter.deliver(db, s, DAY, send=lambda *_: "sent")
+    assert len(db.all("SELECT id FROM mail_editions")) == 2
+    assert letter.saved_mail(db, "1")["notice"]
+    assert not letter.saved_mail(db, "2")["notice"]
