@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import email.utils
+import functools
 import html
 import json
 import re
@@ -472,9 +473,13 @@ def picture(links: list[str], get: Any = net.get_public) -> bytes:
 
 
 class Page(str):
-    """An article's text, with the bytes of its picture beside it."""
+    """An article's text, with the bytes of its picture beside it, fetched when first read."""
 
-    image: bytes = b""
+    pictures: tuple[str, ...] = ()
+
+    @functools.cached_property
+    def image(self) -> bytes:
+        return picture(list(self.pictures))
 
 
 def read_page(url: str) -> Page:
@@ -491,5 +496,5 @@ def read_page(url: str) -> Page:
     except (OSError, urllib.error.URLError) as e:
         raise FeedError(f"could not connect ({type(e).__name__})") from None
     page = Page(article_text(body))
-    page.image = picture(page_images(body))
+    page.pictures = tuple(page_images(body))
     return page

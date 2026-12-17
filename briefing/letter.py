@@ -12,7 +12,7 @@ import io
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fieldkit import design, mail, notify, reddit, runs
 from fieldkit.db import DB
@@ -29,7 +29,20 @@ ENV = Environment(
     loader=FileSystemLoader([Path(__file__).parent / "templates", design.PATH]),
     autoescape=select_autoescape(["html"]),
 )
-FIRST = re.compile(r"(.+?[.!?])(\s|$)")
+# what a feed adds around an entry's words: Hacker News's addresses and counts, a blog's footer
+NOISE = re.compile(r"(?:Article|Comments) URL: https?://\S+|Points: \d+ # Comments: \d+")
+FOOTER = re.compile(r"The post (?:(?!The post ).){1,300}? appeared first on (?:(?!\. ).){1,80}$")
+ADDRESS = re.compile(r"https?://\S+|(?<!\S)/\w+/\S+")  # or a bare path: a Reddit crosspost's text
+END = re.compile(r"(?<![.!?])([.!?]+)[\"'\u201d\u2019)\]]*(?=\s|$)")
+# a full stop after one of these (or after an initial, as in "U.S.", or the number that starts a
+# list) does not end a sentence; looked for in the few characters before the stop
+SHORT = re.compile(
+    r"(?:(?<!-)\b[A-Za-z]|(?:^|[.!?:]\s)\d{1,2}|\b(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc|Inc|Ltd|Co|Corp"
+    r"|Bros|No|approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec))\.$"
+)
+SHORT_SPAN = 12
+CUT = re.compile(r"(?:\u2026|\.{3})\W{0,9}(?:(?:read more|continue reading)\W{0,9})?$", re.I)
+LINE_MAX = 300
 
 ITEM_SQL = (
     "SELECT i.*, s.title AS source_title,"
@@ -39,24 +52,94 @@ ITEM_SQL = (
 )
 
 
+def words(line: str) -> str:
+    """``line``, or nothing when it only holds addresses."""
+    return line if re.search(r"\w", ADDRESS.sub("", line)) else ""
+
+
 def says(line: str | None) -> str:
-    """``line``, or nothing when it is only an address: a picture post's text is its picture's
-    link, which says nothing and is never shown as a summary."""
-    line = line or ""
-    return line if re.sub(r"https?://\S+", "", line).strip(" .:-") else ""
+    """``line`` without what its feed added, or nothing when only an address is left: a picture
+    post's text is its picture's link, which says nothing and is never shown as a summary."""
+    return words(" ".join(NOISE.sub(" ", line or "").split()))
 
 
-def first_sentence(text: str) -> str:
-    m = FIRST.match(text or "")
-    return says((m.group(1) if m else (text or ""))[:300])
+def ends(text: str) -> Iterator[int]:
+    """Where each sentence of ``text`` ends."""
+    for m in END.finditer(text):
+        if not m[1].startswith("..") and not SHORT.search(
+            text[max(0, m.end(1) - SHORT_SPAN) : m.end(1)]
+        ):
+            yield m.end()
+
+
+def whole(text: str | None, cap: int) -> tuple[str, bool]:
+    """(a feed's own words, whether they are all there): a feed that cuts its text short ends it
+    with an ellipsis, and what follows the last whole sentence is then never shown."""
+    text = says(FOOTER.sub("", says(text)))
+    short = CUT.search(text)
+    return (text[: short.start()] if short else text), not short and len(text) <= cap
+
+
+def first_sentence(text: str | None) -> str:
+    """The first sentence of a feed's text, or nothing when it has none that ends cleanly."""
+    text, complete = whole(text, LINE_MAX)
+    end = next(ends(text), len(text) if complete else 0)
+    return words(text[:end]) if end <= LINE_MAX else ""
 
 
 def _item(r: Any) -> dict:
     d = dict(r)
     d["when"] = d["published"] or d["fetched"]
     d["section_label"] = LABELS.get(d["section"] or "other", LABELS["other"])
-    d["line"] = says(d["summary"]) or says(d["why"]) or first_sentence(d["text"])
+    d["summary"] = says(d["summary"])
+    d["line"] = d["summary"] or says(d["why"]) or first_sentence(d["text"])
     return d
+
+
+def once(rows: list[dict], seen: set[str], cap: int | None = None, per: str = "") -> list[dict]:
+    """One item per story on the whole page, in the first group it fits; ``seen`` is the
+    stories shown so far."""
+    out: list[dict] = []
+    for r in rows:
+        if cap is not None and len(out) >= cap:
+            break  # what does not fit here stays free for a later group
+        key = r["story"] or f"#{r['id']}"
+        if per and any(o[per] == r[per] for o in out):
+            continue  # one entry a product: three releases of it are one line too many
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
+def beside(
+    lead: dict | None, picks: list[dict], rows: list[dict], seen: set[str]
+) -> tuple[list[dict], list[dict]]:
+    """The customer stories and the kit stories the page shows, from the day's ``rows``. The
+    edition asks this too, before the day is saved, to summarise the ones that are no pick."""
+    by_story = {p["story"] or f"#{p['id']}": p for p in picks}
+    rows = sorted(
+        rows, key=lambda r: (r["pick"], r["published"] or r["fetched"], r["id"]), reverse=True
+    )
+
+    def shown_as(tag: str, urgent: bool = False) -> list[dict]:
+        """Tagged reports, each shown as its story's pick when the story has one (a tag found
+        on any report of the story is the pick's too), picked stories first."""
+        out: list[tuple[int, int, int, dict]] = []
+        # an urgent report's tag is the one its pick takes
+        for r in sorted(rows, key=lambda r: -r["urgent"]) if urgent else rows:
+            if r[tag] is None:
+                continue
+            item = by_story.get(r["story"] or f"#{r['id']}") or r
+            item[tag] = item[tag] or r[tag]
+            item["urgent"] = max(item["urgent"], r["urgent"])  # urgent if any report says so
+            out.append((-(r["urgent"] if urgent else 0), -item["pick"], len(out), item))
+        return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
+
+    if lead:
+        once([lead], seen)
+    customers = once(shown_as("customer"), seen, CUSTOMERS_MAX)
+    return customers, once(shown_as("kit", urgent=True), seen, KIT_MAX, "kit")
 
 
 def content(db: DB, day: str) -> dict:
@@ -71,63 +154,14 @@ def content(db: DB, day: str) -> dict:
     if lead is None and picks:  # the lead's source was deleted: the best pick left leads
         lead = picks[0]
         lead["lead"] = 1
-    seen: set[str] = set()  # one item per story on the whole page, in the first group it fits
-
-    def once(rows: list[dict], cap: int | None = None, per: str = "") -> list[dict]:
-        out: list[dict] = []
-        for r in rows:
-            if cap is not None and len(out) >= cap:
-                break  # what does not fit here stays free for a later group
-            key = r["story"] or f"#{r['id']}"
-            if per and any(o[per] == r[per] for o in out):
-                continue  # one entry a product: three releases of it are one line too many
-            if key not in seen:
-                seen.add(key)
-                out.append(r)
-        return out
-
-    by_story = {p["story"] or f"#{p['id']}": p for p in picks}
-
-    def shown_as(rows: list[Any], tag: str, urgent: bool = False) -> list[dict]:
-        """Tagged reports, each shown as its story's pick when the story has one (a tag found
-        on any report of the story is the pick's too), picked stories first."""
-        out: list[tuple[int, int, int, dict]] = []
-        for r in rows:
-            item = by_story.get(r["story"] or f"#{r['id']}") or _item(r)
-            item[tag] = item[tag] or r[tag]
-            item["urgent"] = max(item["urgent"], r["urgent"])  # urgent if any report says so
-            out.append((-(r["urgent"] if urgent else 0), -item["pick"], len(out), item))
-        return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
-
-    if lead:
-        once([lead])
-    customers = once(
-        shown_as(
-            db.all(
-                f"{ITEM_SQL} WHERE i.day = ? AND i.customer IS NOT NULL"
-                " ORDER BY i.pick DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
-                day,
-            ),
-            "customer",
-        ),
-        CUSTOMERS_MAX,
+    tagged = db.all(
+        f"{ITEM_SQL} WHERE i.day = ? AND (i.customer IS NOT NULL OR i.kit IS NOT NULL)", day
     )
-    kit = once(
-        shown_as(
-            db.all(
-                f"{ITEM_SQL} WHERE i.day = ? AND i.kit IS NOT NULL ORDER BY i.urgent DESC,"
-                " i.pick DESC, COALESCE(i.published, i.fetched) DESC, i.id DESC",
-                day,
-            ),
-            "kit",
-            urgent=True,
-        ),
-        KIT_MAX,
-        "kit",
-    )
+    seen: set[str] = set()
+    customers, kit = beside(lead, picks, [_item(r) for r in tagged], seen)
     order = {slug: n for n, slug in enumerate(SLUGS)}
     sections = []
-    rest = once([p for p in picks if not p["lead"]])
+    rest = once([p for p in picks if not p["lead"]], seen)
     for slug in SLUGS:
         members = [p for p in rest if (p["section"] or "other") == slug]
         if members:

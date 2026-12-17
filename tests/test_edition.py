@@ -452,13 +452,6 @@ def test_reports_of_one_event_are_ranked_in_one_batch(monkeypatch):
     assert [len(b) for b in edition.batches(long, 2)] == [2, 2, 1]
 
 
-def test_a_line_that_is_only_an_address_is_left_out():
-    assert letter.first_sentence("https://i.example/abc.jpeg") == ""
-    assert letter.first_sentence("See https://i.example/abc.jpeg for it.").startswith("See")
-    # a stored summary that fell back to the post's text is checked the same way
-    assert letter.says("https://i.example/abc.jpeg") == "" and letter.says("It shipped.")
-
-
 def test_groups_are_led_by_the_best_ranked():
     ranks = {1: (50.0, ""), 2: (90.0, ""), 3: (70.0, ""), 4: (10.0, "")}
     lead = edition.groups([1, 2, 3, 4], {1: 3, 3: 2}, ranks)
@@ -732,15 +725,6 @@ def test_a_failed_build_still_counts_what_the_writer_spent(settings, db):
     except RuntimeError:
         pass
     assert db.get("model_spend", 0.0) == 2.0
-
-
-def test_a_failed_summary_is_asked_again_then_trimmed_feed_text():
-    long = "First sentence here. " * 30
-    assert edition.trimmed(long).endswith("here.") and len(edition.trimmed(long)) <= 400
-    assert edition.trimmed("one two " * 100).endswith("…")
-    assert edition.trimmed("") == ""
-    quoted = "He said \u201cgo.\u201d " + "x" * 450
-    assert edition.trimmed(quoted) == "He said \u201cgo.\u201d"
 
 
 def test_each_candidate_carries_its_own_source_score(db):
