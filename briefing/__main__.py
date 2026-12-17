@@ -11,7 +11,7 @@ from pathlib import Path
 from fieldkit import push
 
 from . import config, edition, fetch, letter, sources
-from .db import open_db
+from .db import EDITION, EDITION_LOCK, open_db
 
 
 def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-return-statements
@@ -88,7 +88,11 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
         if not db.one("SELECT 1 FROM days WHERE day = ?", args.day):
             print("no edition for that day")
             return 1
-        said = letter.deliver(db, s, args.day)
+        with EDITION.only(db, EDITION_LOCK) as mine:
+            if not mine:
+                print("busy")
+                return 1
+            said = letter.deliver(db, s, args.day)
         print(said)
         return 0 if said in ("sent", letter.NOTHING) else 1
     if args.cmd == "seed":

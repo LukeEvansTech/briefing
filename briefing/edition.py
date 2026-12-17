@@ -90,6 +90,11 @@ def built(db: DB, day: str) -> bool:
     )
 
 
+def _failure(db: DB, day: str) -> str:
+    row = db.one("SELECT mail_state FROM days WHERE day = ?", day)
+    return row["mail_state"] if row and row["mail_state"].startswith("failed: ") else ""
+
+
 def valid_day(text: str) -> str:
     """``text`` when it is a real calendar date written YYYY-MM-DD; ValueError otherwise."""
     if (
@@ -462,18 +467,25 @@ def run(
         try:
             day = day or today(s.common.timezone)
             if built(db, day) and not rebuild:
-                EDITION.finish(db, run_id, "success", f"{day} already built", **tell)
-                return run_id, ALREADY
-            # always now, a rebuild too: it takes the day's own items wherever they were fetched
-            anchor = runs.now()
-            model = model or models.writer(s)
-            try:
-                left = _sort(db, s, run_id, anchor, sort_model)
-                said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
-                if said == "built":
-                    said = _mail(db, s, run_id, day, mail)
-            finally:  # what the writer spent counts whether or not the build worked
-                store.add_spend(db, getattr(model.usage, "cost", 0.0))
+                said = _failure(db, day)
+                if not said:
+                    EDITION.finish(db, run_id, "success", f"{day} already built", **tell)
+                    return run_id, ALREADY
+                if mail and s.common.mail_on and letter.retryable(said):
+                    said = _mail(db, s, run_id, day, True)
+                else:
+                    EDITION.source(db, run_id, "mail", 0, said)
+            else:
+                # always now, a rebuild too: it takes the day's own items wherever they were fetched
+                anchor = runs.now()
+                model = model or models.writer(s)
+                try:
+                    left = _sort(db, s, run_id, anchor, sort_model)
+                    said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
+                    if said == "built":
+                        said = _mail(db, s, run_id, day, mail)
+                finally:  # what the writer spent counts whether or not the build worked
+                    store.add_spend(db, getattr(model.usage, "cost", 0.0))
             # a day built but not delivered is a failed run; the mail's reason is an error's name
             unsent = said.removeprefix("failed: ") if said.startswith("failed") else ""
             error = f"the mail was not sent ({unsent})" if unsent else None
@@ -488,7 +500,7 @@ def run(
 
 def catch_up_due(db: DB, s: Settings, now: dt.datetime | None = None) -> bool:
     """Whether a restart cost today's edition: today's scheduled time has passed and today has
-    no edition. Before today's time nothing is due, even when yesterday's run was missed: the
+    no edition or a definite mail rejection. Before today's time nothing is due, even when yesterday's run was missed: the
     schedule builds today's on time, with the morning's stories."""
     zone = ZoneInfo(s.common.timezone)
     here = (now or dt.datetime.now(dt.timezone.utc)).astimezone(zone)
@@ -498,7 +510,8 @@ def catch_up_due(db: DB, s: Settings, now: dt.datetime | None = None) -> bool:
     ).astimezone(zone)
     if slot.date() != here.date() or here < slot:
         return False
-    return not built(db, here.date().isoformat())
+    day = here.date().isoformat()
+    return not built(db, day) or (s.common.mail_on and letter.retryable(_failure(db, day)))
 
 
 def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
