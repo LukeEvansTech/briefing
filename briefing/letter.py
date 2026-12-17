@@ -131,8 +131,14 @@ def beside(
             if r[tag] is None:
                 continue
             item = by_story.get(r["story"] or f"#{r['id']}") or r
-            item[tag] = item[tag] or r[tag]
-            item["urgent"] = max(item["urgent"], r["urgent"])  # urgent if any report says so
+            # Point back to the report supplying each badge so a saved pick can
+            # recover it without retaining a deleted source's text.
+            if not item[tag]:
+                item[tag] = r[tag]
+                item.setdefault("inherited", {})[tag] = r["id"]
+            if r["urgent"] and not item["urgent"]:
+                item["urgent"] = 1
+                item.setdefault("inherited", {})["urgent"] = r["id"]
             out.append((-(r["urgent"] if urgent else 0), -item["pick"], len(out), item))
         return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
 
@@ -205,6 +211,7 @@ def _save_mail(db: DB, page: dict) -> int:
             "id": item["id"],
             "day": day,
             "group": group,
+            "inherited": item.get("inherited", {}),
             "also": [o["id"] for o in item.get("also", [])],
         }
         for group, items in groups
@@ -238,7 +245,7 @@ def saved_mail(db: DB, key: str) -> dict | None:
         {
             r["id"]: dict(r)
             for r in db.all(
-                "SELECT i.id, i.url, s.title AS source_title FROM items i"
+                "SELECT i.id, i.url, i.kit, i.customer, i.urgent, s.title AS source_title FROM items i"
                 " JOIN sources s ON s.id = i.source_id WHERE i.id IN (SELECT value FROM json_each(?))",
                 json.dumps(also),
             )
@@ -250,6 +257,10 @@ def saved_mail(db: DB, key: str) -> dict | None:
     for row in saved.rows:
         story = _item(row)
         ref = refs[row["id"]]
+        story["lead"] = ref["group"] == "lead"
+        for tag, source in ref["inherited"].items():
+            if source in reports:
+                story[tag] = reports[source][tag]
         story["also"] = [reports[o] for o in ref["also"] if o in reports]
         story["others"] = len(story["also"])
         story["small"] = small(story.get("image"))

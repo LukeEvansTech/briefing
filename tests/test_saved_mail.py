@@ -88,3 +88,30 @@ def test_a_rejected_retry_reuses_its_link_only_for_the_same_selection(made, sett
     assert len(db.all("SELECT id FROM mail_editions")) == 2
     assert letter.saved_mail(db, "1")["notice"]
     assert not letter.saved_mail(db, "2")["notice"]
+
+
+def test_saved_groups_keep_their_lead_and_the_tag_from_a_related_report(made, settings):
+    client, db, _ = made
+    s = _settings(settings)
+    lead, second = sorted_items(db, 2)
+    _build(db, s)
+    sid = data.source(db, "Bulletin", "https://bulletin.example/feed")
+    alert = data.items(db, sid, data.entries(1, prefix="Alert"))[0]
+    db.run(
+        "UPDATE items SET day = ?, story = (SELECT story FROM items WHERE id = ?),"
+        " kit = 'Widgetd 4', urgent = 1 WHERE id = ?",
+        DAY,
+        second,
+        alert,
+    )
+    letter.deliver(db, s, DAY, send=lambda *_: "sent")
+    db.run("UPDATE items SET lead = (id = ?), rank = -rank", second)
+    page = client.get("/api/v1/editions/1").json()
+    assert _ids(page) == [lead, second]
+    first, kit = [g["items"][0] for g in page["groups"]]
+    assert first["lead"] and not kit["lead"]
+    assert kit["about"] == "Widgetd 4" and kit["tag"] == "Would have alerted"
+    assert "Widgetd 4" in client.get("/editions/1").text
+    db.run("DELETE FROM sources WHERE id = ?", sid)
+    kept = client.get("/api/v1/editions/1").json()["groups"][1]["items"][0]
+    assert not kept["about"] and not kept["tag"] and not kept["also"]
