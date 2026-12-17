@@ -308,9 +308,10 @@ def render(
     photos = photos or mail.Photos("briefing")
     chosen = reddit.client(db) if db is not None else None  # read once for the whole mail
     shown = [page["lead"]] if page["lead"] else []
-    for i in (
-        shown + page["customers"] + page["kit"] + [m for _, _, ms in page["sections"] for m in ms]
-    ):
+    shown.extend(page["customers"])
+    shown.extend(page["kit"])
+    shown.extend(m for _, _, ms in page["sections"] for m in ms)
+    for i in shown:
         photos.add(str(i["id"]), i.get("image"))
         if db is not None:
             # a Reddit address goes by this app's opening page when a client is chosen
@@ -333,7 +334,14 @@ def render(
         "day_link": s.common.link(f"/days/{page['day']}"),
         "open_link": mail.open_link(s.common, here, phone),
     }
-    html = ENV.get_template("mail.html").render(**ctx)
+    # The key belongs to the saved selection. A day can be rebuilt after this send.
+    saved = ctx.pop("edition", None)
+    html = mail.render(
+        ENV.get_template("mail.html"),
+        count=len(shown),
+        edition=s.common.link(here) if saved is not None else "",
+        **ctx,
+    )
     lines = [subject, f"Open in Briefing: {ctx['open_link']}", ""]
     if lead:
         lines += ["Lead story", f"{lead['title']}  {lead['url']}", lead["line"], ""]

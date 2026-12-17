@@ -115,3 +115,26 @@ def test_saved_groups_keep_their_lead_and_the_tag_from_a_related_report(made, se
     db.run("DELETE FROM sources WHERE id = ?", sid)
     kept = client.get("/api/v1/editions/1").json()["groups"][1]["items"][0]
     assert not kept["about"] and not kept["tag"] and not kept["also"]
+
+
+def test_long_mail_keeps_every_story_and_links_to_the_saved_edition(made, settings):
+    client, db, _ = made
+    s = _settings(settings)
+    original = sorted_items(db, 1)
+    _build(db, s)
+    db.run("UPDATE items SET summary = ?", "界" * 35000)
+    sent = []
+
+    def capture(*args):
+        sent.append(args[5])
+        return "sent"
+
+    assert letter.deliver(db, s, DAY, send=capture) == "sent"
+    html = sent[0]
+    assert len(html.encode()) < 102_000
+    assert "1 item in this email" in html
+    assert f'href="https://{HOST}/editions/1"' in html
+    assert html.count("Open in Briefing") == 1
+    assert db.one("SELECT url FROM items")["url"] in html
+    _build(db, s, again=True)
+    assert _ids(client.get("/api/v1/editions/1").json()) == original

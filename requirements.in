@@ -3,4 +3,4 @@ uvicorn
 jinja2
 python-multipart
 croniter
-fieldkit[web,push] @ git+https://github.com/LukeEvansTech/fieldkit@v0.79.0
+fieldkit[web,push] @ git+https://github.com/LukeEvansTech/fieldkit@v0.80.0
