@@ -1,16 +1,19 @@
 {%- extends "page.html" -%}
 {%- import "_items.html" as it with context -%}
-{%- block title %}Today{% endblock -%}
+{%- block title %}{{ "Saved edition" if archived else "Today" }}{% endblock -%}
 {%- block main -%}
 {{ it.search_box() }}
 {%- if not page %}
 {{ p.empty("No edition yet", "The first edition is built at the next morning run, or with Run now on the Editions page.", "Open Runs", "/runs/editions") }}
 {%- else %}
-{% call p.page_head("Today", level=1, sub=(day.day | dayname) ~ " · " ~ (day.mail_state or "not mailed")) %}
+{% set heading = "Saved edition" if archived else "Today" %}
+{% set sub = (day.day | dayname) if archived else (day.day | dayname) ~ " · " ~ (day.mail_state or "not mailed") %}
+{% call p.page_head(heading, level=1, sub=sub) %}
+  {% if archived %}<a class="btn" href="/">Open Today</a>{% endif %}
   <a class="btn" href="/days/{{ day.day }}">Everything that day</a>
 {% endcall %}
 {%- if not (page.lead or page.customers or page.kit or page.sections) %}
-{{ p.empty("Nothing picked", day.mail_state or "This edition had no stories.") }}
+{% if not archived %}{{ p.empty("Nothing picked", day.mail_state or "This edition had no stories.") }}{% endif %}
 {%- elif page.lead %}
 <section class="panel">{{ p.panel_head("Lead story") }}{{ it.row(page.lead, here, lead=true) }}</section>
 {%- endif %}
@@ -20,6 +23,6 @@
 {%- for slug, label, members in page.sections %}
 {{ it.group(label, members, here) }}
 {%- endfor %}
-<p class="muted">{{ p.count(page.rest, "more item", "more items") }} on <a href="/days/{{ day.day }}">the day page</a>.</p>
+{% if not archived %}<p class="muted">{{ p.count(page.rest, "more item", "more items") }} on <a href="/days/{{ day.day }}">the day page</a>.</p>{% endif %}
 {%- endif %}
 {%- endblock -%}

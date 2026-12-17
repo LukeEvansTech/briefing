@@ -1,0 +1,42 @@
+{
+  "day": "2026-12-12",
+  "title": "Sat 12 Dec 2026",
+  "note": "3 stories from this email are no longer available.",
+  "footer": "Sat 12 Dec 2026 \u00b7 3 stories from this email are no longer available.",
+  "reasons": [
+    "not interested",
+    "old news",
+    "thin",
+    "clickbait",
+    "repeat",
+    "other"
+  ],
+  "reason_words": [
+    {
+      "key": "not interested",
+      "word": "Not interested"
+    },
+    {
+      "key": "old news",
+      "word": "Old news"
+    },
+    {
+      "key": "thin",
+      "word": "Thin"
+    },
+    {
+      "key": "clickbait",
+      "word": "Clickbait"
+    },
+    {
+      "key": "repeat",
+      "word": "Repeat"
+    },
+    {
+      "key": "other",
+      "word": "Other"
+    }
+  ],
+  "groups": [],
+  "rest": 0
+}

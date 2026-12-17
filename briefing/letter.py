@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterator
 
-from fieldkit import design, mail, notify, reddit, runs
+from fieldkit import design, editions, mail, notify, pages, reddit, runs
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image
@@ -191,6 +191,88 @@ def content(db: DB, day: str) -> dict:
     }
 
 
+def _save_mail(db: DB, page: dict) -> int:
+    """Keep only references. A deleted source must take its stories and URLs with it."""
+    day = page["day"]
+    groups = [
+        ("lead", [page["lead"]] if page["lead"] else []),
+        ("customers", page["customers"]),
+        ("kit", page["kit"]),
+        *((f"section/{slug}", items) for slug, _, items in page["sections"]),
+    ]
+    selection = [
+        {
+            "id": item["id"],
+            "day": day,
+            "group": group,
+            "also": [o["id"] for o in item.get("also", [])],
+        }
+        for group, items in groups
+        for item in items
+    ]
+    row = db.one("SELECT mail_state, mail_edition FROM days WHERE day = ?", day)
+    retry = (
+        row["mail_edition"]
+        if row and mail.outcome(row["mail_state"]) == mail.Outcome.REJECTED
+        else None
+    )
+    return editions.save(db, selection, retry=retry)
+
+
+def saved_mail(db: DB, key: str) -> dict | None:
+    """The original order and groups, with the current stories and votes.
+
+    Item IDs are never reused. In particular, rebuilding a day cannot put a different
+    story at the address in an old message. Only actual mail attempts have entries.
+    """
+    saved = editions.read(
+        db,
+        key,
+        ITEM_SQL + " JOIN json_each(?) e ON i.id = json_extract(e.value, '$.id') ORDER BY e.key",
+    )
+    if not saved or not saved.selection:
+        return None
+    refs = {ref["id"]: ref for ref in saved.selection}
+    also = [other for ref in saved.selection for other in ref["also"]]
+    reports = (
+        {
+            r["id"]: dict(r)
+            for r in db.all(
+                "SELECT i.id, i.url, s.title AS source_title FROM items i"
+                " JOIN sources s ON s.id = i.source_id WHERE i.id IN (SELECT value FROM json_each(?))",
+                json.dumps(also),
+            )
+        }
+        if also
+        else {}
+    )
+    groups: dict[str, list] = {}
+    for row in saved.rows:
+        story = _item(row)
+        ref = refs[row["id"]]
+        story["also"] = [reports[o] for o in ref["also"] if o in reports]
+        story["others"] = len(story["also"])
+        story["small"] = small(story.get("image"))
+        groups.setdefault(ref["group"], []).append(story)
+    notice = ""
+    if saved.missing:
+        verb = "is" if saved.missing == 1 else "are"
+        notice = f"{pages.count(saved.missing, 'story', 'stories')} from this email {verb} no longer available."
+    return {
+        "day": saved.selection[0]["day"],
+        "notice": notice,
+        "lead": groups.pop("lead", [None])[0],
+        "customers": groups.pop("customers", []),
+        "kit": groups.pop("kit", []),
+        "sections": [
+            (slug, LABELS.get(slug, LABELS["other"]), items)
+            for group, items in groups.items()
+            if (slug := group.removeprefix("section/"))
+        ],
+        "rest": 0,
+    }
+
+
 WIDE = 1200  # a stored picture's longest side: the mail's 558px column on a 2x screen
 SMALL = 400  # narrower than this, a picture is shown at its own size, never stretched
 
@@ -226,7 +308,11 @@ def render(
     lead = page["lead"]
     subject = f"Briefing: {lead['title']}" if lead else f"Briefing: {page['day']}"
     when = dt.date.fromisoformat(page["day"])
-    here = f"/?day={page['day']}"  # this edition as mailed, to vote on
+    phone = f"days/{page['day']}"
+    here = f"/?day={page['day']}"
+    if "edition" in page:
+        phone = f"editions/{page['edition']}"
+        here = f"/{phone}"
     ctx = {
         **page,
         "d": design.mail(IDENTITY),
@@ -234,8 +320,7 @@ def render(
         "subject": subject,
         "date": f"{when:%a} {when.day} {when:%b %Y}",
         "day_link": s.common.link(f"/days/{page['day']}"),
-        # the phone app opens "days/<day>" as that day's edition
-        "open_link": mail.open_link(s.common, here, f"days/{page['day']}"),
+        "open_link": mail.open_link(s.common, here, phone),
     }
     html = ENV.get_template("mail.html").render(**ctx)
     lines = [subject, f"Open in Briefing: {ctx['open_link']}", ""]
@@ -276,9 +361,15 @@ def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
     else:
         c = s.common
         photos = mail.Photos("briefing")
+        page["edition"] = _save_mail(db, page)
         subject, html, text = render(s, page, photos, db)
         # A crash after the relay accepted the message must not trigger a second send.
-        db.run("UPDATE days SET mail_state = ? WHERE day = ?", UNCONFIRMED, day)
+        db.run(
+            "UPDATE days SET mail_state = ?, mail_edition = ? WHERE day = ?",
+            UNCONFIRMED,
+            page["edition"],
+            day,
+        )
         state = send(
             c.smtp_host,
             c.smtp_port,
@@ -290,7 +381,9 @@ def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
             photos,
             "Briefing",
         )
-        notify.keep(db, subject, "", state, link=c.link(f"/?day={day}"))  # in the history too
+        notify.keep(
+            db, subject, "", state, link=c.link(f"/editions/{page['edition']}")
+        )  # in the history too
     db.run(
         "UPDATE days SET mail_state = ?,"
         " mailed_at = CASE WHEN ? = 'sent' THEN ? ELSE mailed_at END WHERE day = ?",

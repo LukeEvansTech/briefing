@@ -15,6 +15,9 @@
     {%- if tag %}<p>{{ p.badge(tag, "bad") }}</p>{% endif %}
     {%- if i.summary %}<p>{{ i.summary }}</p>{% endif %}
     {%- if i.why %}<p class="muted small">{{ i.why }}</p>{% elif not i.summary and i.line %}<p class="muted small">{{ i.line }}</p>{% endif %}
+    {% if archived %}
+    {% if i.day %}<a class="btn" href="/days/{{ i.day }}?item={{ i.id }}">Rate this story</a>{% endif %}
+    {% else %}
     {#- the group names the story, so a screen reader says which one each thumb is for -#}
     <div class="row" role="group" aria-label="Vote on: {{ i.title }}">
       {{ p.rating("/items/" ~ i.id ~ "/vote", i.vote or "", reasons, i.reasons.split(","), fields={"version": i.version, "back": here}) }}
@@ -28,6 +31,7 @@
       {%- endif %}
       {%- if day_link and i.day %}<a class="btn" href="/days/{{ i.day }}?item={{ i.id }}">{{ (i.day | dayname) }}</a>{% endif %}
     </div>
+    {% endif %}
   </div>
 </div>
 {%- endmacro -%}

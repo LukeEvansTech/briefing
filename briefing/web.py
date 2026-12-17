@@ -132,10 +132,25 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     @app.get("/", response_class=HTMLResponse)
     def today(request: Request, day: str = ""):
-        # ?day= is the mail's link: that edition as mailed, so every mailed story can be voted on
+        # Older messages and previews name a day. New mail uses /editions/{key}.
         row = view.edition(db, day)
         found = letter.content(db, row["day"]) if row else None
         return page(request, "today.html", "today", day=row, page=found)
+
+    @app.get("/editions/{key}", response_class=HTMLResponse)
+    def email(request: Request, key: str):
+        found = letter.saved_mail(db, key)
+        if found is None:
+            raise pages.not_found("This email edition is unavailable.", "Open Today", "/")
+        return page(
+            request,
+            "today.html",
+            "today",
+            day={"day": found["day"]},
+            page=found,
+            archived=True,
+            notices=[("", found["notice"])] if found["notice"] else [],
+        )
 
     @app.get("/days", response_class=HTMLResponse)
     def days(request: Request):

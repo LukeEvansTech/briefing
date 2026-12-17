@@ -609,7 +609,26 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
         f"/api/v1/items/{lead['id']}/vote",
         json={"vote": "down", "reason": "thin", "seen": lead["version"]},
     )
-    for name, got in (("today", today), ("voted", voted)):
+    # Drop one item and then all of them to check both saved email screens.
+    db.run(
+        "INSERT OR IGNORE INTO days (day, built_at) VALUES ('2026-12-12', '2026-12-12T06:00:00Z')"
+    )
+    db.run("UPDATE items SET day = '2026-12-12'")
+    on = replace(
+        s,
+        common=replace(
+            s.common,
+            mail_to="reader@example.test",
+            mail_from="sender@example.test",
+            smtp_host="mail.example.test",
+        ),
+    )
+    assert letter.deliver(db, on, "2026-12-12", send=lambda *_: "sent") == "sent"
+    db.run("DELETE FROM items WHERE id = ?", ids[-1])
+    email = c.get("/api/v1/editions/1")
+    db.run("DELETE FROM items")
+    removed = c.get("/api/v1/editions/1")
+    for name, got in (("today", today), ("voted", voted), ("email", email), ("removed", removed)):
         assert got.status_code == 200, name
         text = json.dumps(got.json(), indent=2) + "\n"
         text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "2026-01-02T08:00:00Z", text)

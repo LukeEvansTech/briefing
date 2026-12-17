@@ -67,6 +67,10 @@ def today(db: DB, day: str = "") -> dict:
             "rest": 0,
         }
     page = letter.content(db, row["day"])
+    return _edition(page, row["mail_state"] or "not mailed")
+
+
+def _edition(page: dict, note: str) -> dict:
     groups = [
         ("Lead story", [_item(page["lead"])] if page["lead"] else []),
         ("For your customers", [_item(i) for i in page["customers"]]),
@@ -76,10 +80,10 @@ def today(db: DB, day: str = "") -> dict:
         ),
         *((label, [_item(i) for i in members]) for _, label, members in page["sections"]),
     ]
-    title, note, rest = pages.day(row["day"]), row["mail_state"] or "not mailed", page["rest"]
+    title, rest = pages.day(page["day"]), page["rest"]
     more = f"{pages.count(rest, 'more item', 'more items')} on the web" if rest else ""
     return {
-        "day": row["day"],
+        "day": page["day"],
         "title": title,
         "note": note,
         "footer": " · ".join(x for x in (title, note, more) if x),
@@ -94,6 +98,13 @@ def mount(app: Any, db: DB) -> None:
     @app.get(f"{api.PREFIX}/today")
     def _today(day: str = "") -> dict:
         return today(db, day)
+
+    @app.get(f"{api.PREFIX}/editions/{{key}}")
+    def _email(key: str) -> dict:
+        page = letter.saved_mail(db, key)
+        if page is None:
+            raise api.Problem(404, "This email edition is unavailable.")
+        return _edition(page, page["notice"])
 
     @app.get(f"{api.PREFIX}/items/{{item_id}}/picture")
     def _picture(item_id: int, request: Request) -> Response:

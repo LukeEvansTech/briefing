@@ -1,0 +1,91 @@
+{
+  "day": "2026-12-12",
+  "title": "Sat 12 Dec 2026",
+  "note": "1 story from this email is no longer available.",
+  "footer": "Sat 12 Dec 2026 \u00b7 1 story from this email is no longer available.",
+  "reasons": [
+    "not interested",
+    "old news",
+    "thin",
+    "clickbait",
+    "repeat",
+    "other"
+  ],
+  "reason_words": [
+    {
+      "key": "not interested",
+      "word": "Not interested"
+    },
+    {
+      "key": "old news",
+      "word": "Old news"
+    },
+    {
+      "key": "thin",
+      "word": "Thin"
+    },
+    {
+      "key": "clickbait",
+      "word": "Clickbait"
+    },
+    {
+      "key": "repeat",
+      "word": "Repeat"
+    },
+    {
+      "key": "other",
+      "word": "Other"
+    }
+  ],
+  "groups": [
+    {
+      "title": "Lead story",
+      "items": [
+        {
+          "id": 1,
+          "vote": -1,
+          "reasons": ["thin"],
+          "reasons_line": "thin",
+          "version": 2,
+          "title": "Story number 0",
+          "url": "https://news.example/story/0",
+          "source": "Example News",
+          "at": "2026-01-02T08:00:00Z",
+          "line": "A summary.",
+          "why": "Why 1.",
+          "about": "Widgetd 4",
+          "more": "Widgetd 4",
+          "tag": null,
+          "picture": null,
+          "lead": true,
+          "also": []
+        }
+      ]
+    },
+    {
+      "title": "AI and coding agents",
+      "items": [
+        {
+          "id": 2,
+          "vote": 0,
+          "reasons": [],
+          "reasons_line": null,
+          "version": 1,
+          "title": "Story number 1",
+          "url": "https://news.example/story/1",
+          "source": "Example News",
+          "at": "2026-01-02T08:00:00Z",
+          "line": "A summary.",
+          "why": "Why 2.",
+          "about": null,
+          "more": null,
+          "tag": null,
+          "picture": null,
+          "lead": false,
+          "also": []
+        }
+      ]
+    }
+  ],
+  "rest": 0
+}
