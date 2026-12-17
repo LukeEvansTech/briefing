@@ -47,6 +47,12 @@ Commands: `serve`, `fetch [--source ID] [--dry-run]`, `sort`,
 to run again: a source already listed keeps its on/off switch and score, and the profile, kit
 and customer texts are written only while empty unless `--replace`.
 
+If the relay rejected every recipient or could not be reached before sending, run
+`edition --day YYYY-MM-DD` again. It retries the saved mail without rebuilding. A restart
+after the scheduled slot also retries today's rejected mail. For an unconfirmed delivery,
+disconnect, timeout or partial refusal, check the relay before using `mail --day YYYY-MM-DD`
+to send another copy. A day built with `--no-mail` remains quiet.
+
 To look at the pages with invented data and no network:
 `uv run --no-project --with-requirements requirements.txt python scripts/demo.py 8798`.
 
