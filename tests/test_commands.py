@@ -3,6 +3,7 @@
 from briefing import __main__ as cli
 from briefing import fetch
 from briefing.db import open_db
+from fieldkit import net
 
 from . import data
 
@@ -14,7 +15,8 @@ def stages(db, table, run_id):
     ]
 
 
-def test_sort_and_edition_commands_record_their_runs(settings, capsys):
+def test_sort_and_edition_commands_record_their_runs(settings, capsys, monkeypatch):
+    monkeypatch.setattr(net, "get_public", lambda *_args, **_kwargs: b"")
     s = settings(BRIEFING_FAKE_LLM="1")
     db = open_db(s.common.db_path)
     sid = data.source(db)
@@ -282,6 +284,7 @@ def test_an_edition_whose_mail_failed_exits_non_zero(settings, monkeypatch):
     s = settings(BRIEFING_FAKE_LLM="1")
     db = open_db(s.common.db_path)
     fetch.store(db, data.source(db), data.entries(2))
+    monkeypatch.setattr(net, "get_public", lambda *_args, **_kwargs: b"")
     monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTP refused")
     assert cli.main(["edition"]) == 1
 

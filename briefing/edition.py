@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from fieldkit import mail, notify, runs, scheduler
 from fieldkit.db import DB
+from fieldkit.mail import Outcome, outcome
 
 from . import db as store
 from . import feeds, fetch, letter, models, sort
@@ -471,7 +472,7 @@ def run(
                 if not said:
                     EDITION.finish(db, run_id, "success", f"{day} already built", **tell)
                     return run_id, ALREADY
-                if mail and s.common.mail_on and letter.retryable(said):
+                if mail and s.common.mail_on and outcome(said) is Outcome.REJECTED:
                     said = _mail(db, s, run_id, day, True)
                 else:
                     EDITION.source(db, run_id, "mail", 0, said)
@@ -511,7 +512,9 @@ def catch_up_due(db: DB, s: Settings, now: dt.datetime | None = None) -> bool:
     if slot.date() != here.date() or here < slot:
         return False
     day = here.date().isoformat()
-    return not built(db, day) or (s.common.mail_on and letter.retryable(_failure(db, day)))
+    return not built(db, day) or (
+        s.common.mail_on and outcome(_failure(db, day)) is Outcome.REJECTED
+    )
 
 
 def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
