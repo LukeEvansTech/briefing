@@ -7,7 +7,7 @@ file holds what the code does not say.
   RDF and JSON Feed; `reddit.py` for Reddit, once a day before the edition: `fetch.sources`),
   stores new items (`db.py`) and sorts them with the sort model (`sort.py`). `edition.py`
   `run()` builds the day: candidates, story collapse, ranking with the write model, picks,
-  article summaries, then the mail (`letter.py`, template `templates/mail.html`). Votes and what
+  summaries of what the mail shows, then the mail (`letter.py`, template `templates/mail.html`). Votes and what
   they teach: `votes.py`. Sources and the seed file: `sources.py`. What the pages read:
   `view.py`; routes: `web.py` and `templates/`; the phone app's JSON (today's edition and the
   vote, under `/api/v1`): `phone.py`. Both model prompts and the development model are in

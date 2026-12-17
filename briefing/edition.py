@@ -9,6 +9,7 @@ edition leaves no half-built day and is tried again.
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 import json
 import logging
 import math
@@ -364,33 +365,43 @@ FALLBACK_MAX = 400
 
 
 def trimmed(text: str, cap: int = FALLBACK_MAX) -> str:
-    """Text cut to its last whole sentence under ``cap`` (or its last whole word, with an
-    ellipsis, when no sentence ends in time)."""
-    text = feeds.squash(text or "")
-    if len(text) <= cap:
+    """A feed's text cut to its last whole sentence under ``cap``, or nothing when no sentence
+    ends in time or the text only holds addresses and counts."""
+    text, complete = letter.whole(text, cap)
+    if complete:
         return text
-    cut = text[:cap]
-    end = max(cut.rfind(m) + len(m) - 1 if m in cut else -1 for m in (". ", "! ", "? ", ".\u201d "))
-    if end > 0:
-        return cut[:end]
-    return cut[: cut.rfind(" ")].rstrip(",;:") + "…" if " " in cut else cut[: cap - 1] + "…"
+    end = 0
+    for e in itertools.takewhile(lambda e: e <= cap, letter.ends(text)):
+        end = e
+    return letter.words(text[:end])
+
+
+def tagged(rows: list[dict], merged: dict[str, str], picks: list[int]) -> list[dict]:
+    """The customer and kit stories the mail will show that are no pick."""
+    day = {}
+    for r in rows:
+        own = r["story"] or f"#{r['id']}"
+        day[r["id"]] = {**r, "story": merged.get(own, r["story"]), "pick": int(r["id"] in picks)}
+    chosen = [day[i] for i in picks]
+    customers, kit = letter.beside(chosen[0] if chosen else None, chosen, list(day.values()), set())
+    return [r for r in customers + kit if not r["pick"]]
 
 
 def summarise(
-    db: DB, model: Any, item: dict, lead: bool, read: PageReader
+    db: DB, model: Any, item: dict, lead: bool, read: PageReader, photo: bool = True
 ) -> tuple[str, str, bytes]:
     """(summary, where its text came from: ``article``, ``feed`` or ``FALLBACK``, the page's
-    picture as a small JPEG or b''). The summary is never empty:
-    a summary the model fails twice is the feed's own text, trimmed, so one failure never stops
-    the edition or its mail."""
+    picture as a small JPEG or b'', never fetched without ``photo``). A summary the model fails twice is the feed's own text,
+    trimmed (nothing when that says nothing), so one failure never stops the edition or its
+    mail."""
     try:
         text = read(item["url"]) if not item["url"].startswith("https://www.reddit.com/") else ""
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.info("article %s not read: %s", item["id"], type(e).__name__)
         text = ""
     try:  # stored wide enough for the mail's column on a 2x screen; never enlarged
-        raw = getattr(text, "image", b"") or b""
-        if not raw and item.get("picture"):  # a Reddit post names its own picture
+        raw = getattr(text, "image", b"") if photo else b""
+        if photo and not raw and item.get("picture"):  # a Reddit post names its own picture
             raw = feeds.picture([item["picture"]])
         image = mail.thumb(raw, letter.WIDE) or b""
     except Exception:  # pylint: disable=broad-exception-caught
@@ -411,12 +422,13 @@ def summarise(
             model,
             prompt,
             SUMMARY_ANSWER,
-            ok=lambda a: bool(sentence(a.get("summary"), SUMMARY_MAX)),
+            ok=lambda a: bool(letter.says(sentence(a.get("summary"), SUMMARY_MAX))),
         )
         said = sentence(answer.get("summary") if isinstance(answer, dict) else None, SUMMARY_MAX)
+        said = letter.says(said)  # a bare path is no summary
         if said:
             return said, source, image
-    return trimmed(item["text"]) or item["title"], FALLBACK, image
+    return trimmed(item["text"]), FALLBACK, image
 
 
 def run(
@@ -555,7 +567,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     EDITION.source(db, run_id, "candidates", len(rows), None, time.monotonic() - began)
     picks: list[int] = []
     ranks: dict[int, tuple[float, str]] = {}
-    lead: dict[int, int] = {}
+    merged: dict[str, str] = {}
     summaries: dict[int, tuple[str | None, str, bytes]] = {}
     if reps:
         began = time.monotonic()
@@ -575,17 +587,6 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         EDITION.source(db, run_id, "ranked", len(ranks), error, took, omitted > 0)
         leaders = [r for r in reps if lead[r["id"]] == r["id"]]
         picks = choose(leaders, ranks, s.picks, s.per_section)
-        began = time.monotonic()
-        by_id = {r["id"]: r for r in reps}
-        for n, item_id in enumerate(picks):
-            summaries[item_id] = summarise(db, model, by_id[item_id], n == 0, read)
-        read_n = sum(1 for _, f, _ in summaries.values() if f == "article")
-        took = time.monotonic() - began
-        # partial flag only: a page not read (paywall, block) is routine; a summary the model
-        # failed is a fault, so it gets an error text, which the ledger reads as partial
-        failed_n = sum(1 for _, f, _ in summaries.values() if f == FALLBACK)
-        error = f"{failed_n} summaries from feed text: the model gave none" if failed_n else None
-        EDITION.source(db, run_id, "articles", read_n, error, took, read_n < len(summaries))
         kept = {
             r["story"] or f"#{r['id']}"
             for r in reps
@@ -593,7 +594,20 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         }
         reps = [r for r in reps if (r["story"] or f"#{r['id']}") in kept]
         rows = [r for r in rows if (r["story"] or f"#{r['id']}") in kept]
-    merged = merged_stories(reps, lead)
+        merged = merged_stories(reps, lead)
+        began = time.monotonic()
+        by_id = {r["id"]: r for r in reps}
+        for n, item_id in enumerate(picks):
+            summaries[item_id] = summarise(db, model, by_id[item_id], n == 0, read)
+        for r in tagged(rows, merged, picks):  # shown in the mail too, so summarised too
+            summaries[r["id"]] = summarise(db, model, r, False, read, photo=False)
+        read_n = sum(1 for _, f, _ in summaries.values() if f == "article")
+        took = time.monotonic() - began
+        # partial flag only: a page not read (paywall, block) is routine; a summary the model
+        # failed is a fault, so it gets an error text, which the ledger reads as partial
+        failed_n = sum(1 for _, f, _ in summaries.values() if f == FALLBACK)
+        error = f"{failed_n} summaries from feed text: the model gave none" if failed_n else None
+        EDITION.source(db, run_id, "articles", read_n, error, took, read_n < len(summaries))
     stories = {merged.get(k, k) for k in (r["story"] or f"#{r['id']}" for r in reps)}
     try:
         _save(db, day, anchor, rebuild, rows, picks, ranks, summaries, merged, len(stories), left)
@@ -663,6 +677,10 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 " WHERE id = ?",
                 (int(n == 0), text, source, image or None, item_id),
             )
+        c.executemany(  # a customer or kit story that is no pick: its words, and no picture
+            "UPDATE items SET summary = ?, summary_from = ? WHERE id = ?",
+            [(t, f, i) for i, (t, f, _) in summaries.items() if i not in picks],
+        )
         c.execute(
             "INSERT INTO days (day, built_at, counts, mail_state) VALUES (?, ?, ?, '')"
             # a rebuild is a new edition: unsent until delivery says otherwise
