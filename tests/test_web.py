@@ -471,14 +471,15 @@ def test_the_mail_link_opens_that_days_edition(made):
         return got.headers["location"]
 
     assert lands("Mozilla/5.0 (Macintosh)") == f"/?day={day}"
-    # an iPhone gets the page until a phone app that opens the link has called
-    assert lands("Mozilla/5.0 (iPhone)") == f"/?day={day}"
-    for version, where in (
-        ("0.7.0", f"/?day={day}"),
-        ("0.8.0", f"briefing://open?path=days%2F{day}"),
-    ):
+    # Every phone reaches the same web edition, even before the app has called.
+    mobile = f"/?day={day}&fk_open=days%2F{day}"
+    assert lands("Mozilla/5.0 (iPhone)") == mobile
+    delivered = c.get(mobile, headers={"User-Agent": "iPhone"})
+    assert delivered.status_code == 200
+    assert f'href="briefing://open?path=days%2F{day}"' in delivered.text
+    for version in ("0.7.0", "0.8.0"):
         c.get("/api/v1/today", headers={"User-Agent": f"Briefing/{version} (13; iOS 27.2)"})
-        assert lands("Mozilla/5.0 (iPhone)") == where
+        assert lands("Mozilla/5.0 (iPhone)") == mobile
 
     # every mailed story can be rated there, reasons included, on the page and on the phone
     mailed = {r["id"] for r in db.all("SELECT id FROM items WHERE day = ? AND pick = 1", day)}
