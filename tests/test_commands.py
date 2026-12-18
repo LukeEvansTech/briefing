@@ -29,7 +29,7 @@ def test_sort_and_edition_commands_record_their_runs(settings, capsys, monkeypat
     assert cli.main(["edition", "--no-mail"]) == 0
     assert "already built" not in capsys.readouterr().out  # a new build says so
     run = db.one("SELECT * FROM edition_runs ORDER BY id DESC LIMIT 1")
-    assert run["finished"] and run["status"] in ("success", "partial")
+    assert run["finished"] and run["status"] == "success"  # unread pages are routine
     assert stages(db, "edition_run_sources", run["id"]) == [
         fetch.SORTING,
         fetch.LEFT,
@@ -41,7 +41,7 @@ def test_sort_and_edition_commands_record_their_runs(settings, capsys, monkeypat
     articles = db.one(
         "SELECT * FROM edition_run_sources WHERE run_id = ? AND name = 'articles'", run["id"]
     )
-    assert articles["count"] == 0 and articles["partial"]  # every page fell back to feed text
+    assert articles["count"] == 0 and not articles["partial"]  # every page fell back to feed text
 
     assert cli.main(["edition", "--no-mail"]) == 0  # already built: still a run
     assert "already built" in capsys.readouterr().out

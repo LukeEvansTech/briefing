@@ -619,11 +619,11 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
             summaries[r["id"]] = summarise(db, model, r, False, read, photo=False)
         read_n = sum(1 for _, f, _ in summaries.values() if f == "article")
         took = time.monotonic() - began
-        # partial flag only: a page not read (paywall, block) is routine; a summary the model
-        # failed is a fault, so it gets an error text, which the ledger reads as partial
+        # a page not read (paywall, block) is routine, so no partial flag: the run would read
+        # partial; a summary the model failed is a fault, so its error text makes the run partial
         failed_n = sum(1 for _, f, _ in summaries.values() if f == FALLBACK)
         error = f"{failed_n} summaries from feed text: the model gave none" if failed_n else None
-        EDITION.source(db, run_id, "articles", read_n, error, took, read_n < len(summaries))
+        EDITION.source(db, run_id, "articles", read_n, error, took)
     stories = {merged.get(k, k) for k in (r["story"] or f"#{r['id']}" for r in reps)}
     try:
         _save(db, day, anchor, rebuild, rows, picks, ranks, summaries, merged, len(stories), left)
