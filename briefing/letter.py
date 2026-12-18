@@ -148,6 +148,17 @@ def beside(
     return customers, once(shown_as("kit", urgent=True), seen, KIT_MAX, "kit")
 
 
+def distinct(item: dict, others: list[dict]) -> list[dict]:
+    """The other reports of a story, one per source name and none from the story's own."""
+    seen = {item.get("source_title")}
+    kept = []
+    for o in others:
+        if o["source_title"] not in seen:
+            seen.add(o["source_title"])
+            kept.append(o)
+    return kept
+
+
 def content(db: DB, day: str) -> dict:
     """Everything the mail and the Today page draw for one day."""
     picks = [
@@ -183,7 +194,10 @@ def content(db: DB, day: str) -> dict:
         reports.setdefault(r["story"], []).append(dict(r))
     for i in ([lead] if lead else []) + customers + kit + rest:
         # the other reports of the story, as stored links with their source's name
-        i["also"] = [o for o in reports.get(i["story"] or "", []) if o["id"] != i["id"]]
+        i["also"] = distinct(
+            i, [o for o in reports.get(i["story"] or "", []) if o["id"] != i["id"]]
+        )
+        i["others"] = len(i["also"])
         i["small"] = small(i.get("image"))
     total = db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"]
     return {
@@ -240,7 +254,8 @@ def saved_mail(db: DB, key: str) -> dict | None:
     if not saved or not saved.selection:
         return None
     refs = {ref["id"]: ref for ref in saved.selection}
-    also = [other for ref in saved.selection for other in ref["also"]]
+    # badges can come from a report not linked, so load those reports too
+    also = [o for ref in saved.selection for o in [*ref["also"], *ref["inherited"].values()]]
     reports = (
         {
             r["id"]: dict(r)
@@ -261,7 +276,7 @@ def saved_mail(db: DB, key: str) -> dict | None:
         for tag, source in ref["inherited"].items():
             if source in reports:
                 story[tag] = reports[source][tag]
-        story["also"] = [reports[o] for o in ref["also"] if o in reports]
+        story["also"] = distinct(story, [reports[o] for o in ref["also"] if o in reports])
         story["others"] = len(story["also"])
         story["small"] = small(story.get("image"))
         groups.setdefault(ref["group"], []).append(story)

@@ -103,3 +103,17 @@ def test_a_customer_or_kit_story_that_is_no_pick_is_summarised_too(settings, db,
     # the rest of the day is not asked about, nor the customer stories past the cap
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE summary IS NOT NULL")["n"] == 3
     assert len(asked) == 1  # only the pick's picture is fetched: only a pick's is stored
+
+
+def test_also_reported_by_names_each_other_source_once():
+    item = {"source_title": "r/one"}
+    others = [
+        {"source_title": "r/one", "url": "https://a.example/1"},
+        {"source_title": "r/two", "url": "https://a.example/2"},
+        {"source_title": "r/two", "url": "https://a.example/3"},
+        {"source_title": "News", "url": "https://a.example/4"},
+    ]
+    assert [o["url"] for o in letter.distinct(item, others)] == [
+        "https://a.example/2",
+        "https://a.example/4",
+    ]
