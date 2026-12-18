@@ -97,6 +97,7 @@ def source(db, title="Example News", url="https://news.example/feed", section="o
 
 
 def items(db, source_id, made: list[Entry]) -> list[int]:
+    """Every item ID of the source, oldest first, so items stored earlier come before ``made``."""
     fetch.store(db, source_id, made)  # not a first read: no date window
     return [
         r["id"] for r in db.all("SELECT id FROM items WHERE source_id = ? ORDER BY id", source_id)
