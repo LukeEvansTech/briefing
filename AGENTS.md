@@ -18,7 +18,10 @@ file holds what the code does not say.
   owner runs), Customer technology. Runs are Fetches (`/runs`) and Editions (`/runs/editions`).
 - Before pushing:
   `uv run --no-project --with-requirements requirements.txt --with-requirements requirements-dev.txt python -m pytest -q`,
-  then black, isort, flake8, pylint, ruff and mypy with the configs in `.github/linters/`.
+  then black, isort, flake8, pylint, ruff and mypy on every changed file, with the configs in
+  `.github/linters/`, for example
+  `uv run --no-project --with pylint python -m pylint --rcfile .github/linters/.python-lint FILES`.
+  CI runs all six; tests alone miss an unused variable.
 - Run it with invented data, both models faked and no network:
   `uv run --no-project --with-requirements requirements.txt python scripts/demo.py [port] [mail-file]`.
 
