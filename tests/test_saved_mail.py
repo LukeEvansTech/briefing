@@ -138,3 +138,28 @@ def test_long_mail_keeps_every_story_and_links_to_the_saved_edition(made, settin
     assert db.one("SELECT url FROM items")["url"] in html
     _build(db, s, again=True)
     assert _ids(client.get("/api/v1/editions/1").json()) == original
+
+
+def test_a_tag_from_a_report_by_the_same_source_survives_in_the_saved_edition(made, settings):
+    client, db, _ = made
+    s = _settings(settings)
+    _, second = sorted_items(db, 2)
+    _build(db, s)
+    sid = db.one("SELECT source_id FROM items WHERE id = ?", second)["source_id"]
+    alert = data.items(db, sid, data.entries(1, prefix="Alert"))[
+        -1
+    ]  # the newest: the source carries the picks too
+    db.run(
+        "UPDATE items SET day = ?, story = (SELECT story FROM items WHERE id = ?),"
+        " kit = 'Widgetd 4', urgent = 1 WHERE id = ?",
+        DAY,
+        second,
+        alert,
+    )
+    page = letter.content(db, DAY)
+    shown = next(i for i in [page["lead"], *page["kit"]] if i and i["id"] == second)
+    assert shown["also"] == [] and shown["others"] == 0  # its own source is not named again
+    letter.deliver(db, s, DAY, send=lambda *_: "sent")
+    kit = client.get("/api/v1/editions/1").json()["groups"][1]["items"][0]
+    assert kit["about"] == "Widgetd 4" and kit["tag"] == "Would have alerted"
+    assert not kit["also"]

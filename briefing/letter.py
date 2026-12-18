@@ -197,6 +197,7 @@ def content(db: DB, day: str) -> dict:
         i["also"] = distinct(
             i, [o for o in reports.get(i["story"] or "", []) if o["id"] != i["id"]]
         )
+        i["others"] = len(i["also"])
         i["small"] = small(i.get("image"))
     total = db.one("SELECT COUNT(*) AS n FROM items WHERE day = ?", day)["n"]
     return {
@@ -253,7 +254,8 @@ def saved_mail(db: DB, key: str) -> dict | None:
     if not saved or not saved.selection:
         return None
     refs = {ref["id"]: ref for ref in saved.selection}
-    also = [other for ref in saved.selection for other in ref["also"]]
+    # badges can come from a report not linked, so load those reports too
+    also = [o for ref in saved.selection for o in [*ref["also"], *ref["inherited"].values()]]
     reports = (
         {
             r["id"]: dict(r)
