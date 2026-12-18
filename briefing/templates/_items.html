@@ -1,15 +1,15 @@
 {#- One item as a list row: title linking to its stored address, source and time, the
   model's sentence as escaped text, and the vote buttons. here is the page to come back to. -#}
 {%- import "fieldkit_page.html" as p -%}
-{%- macro row(i, here, lead=false, tag="", day_link=false) -%}
-<div class="item" id="item-{{ i.id }}">
+{%- macro row(i, here, lead=false, reading=false, tag="", day_link=false) -%}
+<div class="item{{ ' lead-story' if lead }}" id="item-{{ i.id }}">
   <div>
-    <b{% if lead %} class="title"{% endif %}><a href="{{ i.url | reddit(reddit_client) }}" rel="noopener noreferrer">{{ i.title }}</a></b>
     <small class="muted">{{ i.source_title }} · {{ p.when(i.when, relative=true) }}
       {%- if i.others and not i.also %} · also reported by {{ i.others }}{% endif -%}
       {%- if i.kit %} · {{ i.kit }}{% endif -%}
       {%- if i.customer %} · {{ i.customer }}{% endif -%}
     </small>
+    <b{% if reading %} class="story-title"{% endif %}><a href="{{ i.url | reddit(reddit_client) }}" rel="noopener noreferrer">{{ i.title }}</a></b>
     {%- if i.also %}<br><small class="muted">Also reported by
       {%- for o in i.also %} <a href="{{ o.url | reddit(reddit_client) }}" rel="noopener noreferrer">{{ o.source_title }}</a>{{ "," if not loop.last }}{% endfor %}</small>{% endif %}
     {%- if tag %}<p>{{ p.badge(tag, "bad") }}</p>{% endif %}
@@ -33,14 +33,17 @@
     </div>
     {% endif %}
   </div>
+  {% if reading and i.image and not i.small %}
+  <img class="story-photo" src="{{ fk.href('/api/v1/items/' ~ i.id ~ '/picture') }}" alt=""{% if not lead %} loading="lazy"{% endif %}>
+  {% endif %}
 </div>
 {%- endmacro -%}
 
-{%- macro group(title, members, here, tags={}) -%}
+{%- macro group(title, members, here, tags={}, reading=false) -%}
 {%- if members %}
-<section class="panel">
+<section class="panel{{ ' reading' if reading else ' index' }}">
   {{ p.panel_head(title, members | length, "item", sep=true) }}
-  {%- for i in members %}{{ row(i, here, tag=tags.get(i.id, "")) }}{% endfor %}
+  {%- for i in members %}{{ row(i, here, reading=reading, tag=tags.get(i.id, "")) }}{% endfor %}
 </section>
 {%- endif %}
 {%- endmacro -%}

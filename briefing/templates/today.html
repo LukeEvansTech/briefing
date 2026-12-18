@@ -2,8 +2,8 @@
 {%- import "_items.html" as it with context -%}
 {%- block title %}{{ "Saved edition" if archived else "Today" }}{% endblock -%}
 {%- block main -%}
-{{ it.search_box() }}
 {%- if not page %}
+{{ it.search_box() }}
 {{ p.empty("No edition yet", "The first edition is built at the next morning run, or with Run now on the Editions page.", "Open Runs", "/runs/editions") }}
 {%- else %}
 {% set heading = "Saved edition" if archived else "Today" %}
@@ -12,16 +12,17 @@
   {% if archived %}<a class="btn" href="/">Open Today</a>{% endif %}
   <a class="btn" href="/days/{{ day.day }}">Everything that day</a>
 {% endcall %}
+{% call p.fold("Search everything") %}{{ it.search_box() }}{% endcall %}
 {%- if not (page.lead or page.customers or page.kit or page.sections) %}
 {% if not archived %}{{ p.empty("Nothing picked", day.mail_state or "This edition had no stories.") }}{% endif %}
 {%- elif page.lead %}
-<section class="panel">{{ p.panel_head("Lead story") }}{{ it.row(page.lead, here, lead=true) }}</section>
+<section class="panel reading">{{ p.panel_head("Lead story") }}{{ it.row(page.lead, here, lead=true, reading=true) }}</section>
 {%- endif %}
-{{ it.group("For your customers", page.customers, here) }}
+{{ it.group("For your customers", page.customers, here, reading=true) }}
 {%- set tags = {} %}{% for i in page.kit if i.urgent %}{% set _ = tags.update({i.id: "Would have alerted"}) %}{% endfor %}
-{{ it.group("Affects your kit", page.kit, here, tags) }}
+{{ it.group("Affects your kit", page.kit, here, tags, reading=true) }}
 {%- for slug, label, members in page.sections %}
-{{ it.group(label, members, here) }}
+{{ it.group(label, members, here, reading=true) }}
 {%- endfor %}
 {% if not archived %}<p class="muted">{{ p.count(page.rest, "more item", "more items") }} on <a href="/days/{{ day.day }}">the day page</a>.</p>{% endif %}
 {%- endif %}
