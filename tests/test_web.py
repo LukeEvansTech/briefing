@@ -547,11 +547,16 @@ def test_the_phone_is_given_a_picks_picture(made):
     c, db, s = made
     built(db, s)
     lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
+    assert 'class="story-photo"' not in c.get("/").text
     assert lead["lead"] is True and lead["picture"] is None  # no picture was stored
     assert c.get(f"/api/v1/items/{lead['id']}/picture").status_code == 404
     db.run("UPDATE items SET image = ? WHERE id = ?", b"\xff\xd8jpeg", lead["id"])
     lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
     assert lead["picture"] == f"/api/v1/items/{lead['id']}/picture"
+    html = c.get("/").text
+    assert 'class="item lead-story"' in html and 'class="story-title"' in html
+    assert f'class="story-photo" src="{lead['picture']}"' in html
+    assert 'class="story-photo"' not in c.get("/search?q=story").text
     got = c.get(lead["picture"])
     assert got.content == b"\xff\xd8jpeg" and got.headers["content-type"] == "image/jpeg"
     assert got.headers["cache-control"] == "private, max-age=86400, must-revalidate"
