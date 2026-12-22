@@ -279,17 +279,23 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     @app.post("/sources/{source_id}/edit")
     def edit_source(
-        source_id: int, section: str = Form(...), limit: int = Form(...), version: int = Form(...)
+        request: Request,
+        source_id: int,
+        section: str = Form(...),
+        limit: int = Form(...),
+        version: int = Form(...),
     ):
         if section not in dict(SECTIONS) or not 1 <= limit <= 100:
             raise HTTPException(400, "Section or limit is not one of the choices.")
         said = sources.change(db, source_id, version, {"section": section, "limit_n": limit})
-        return redirect("/sources", said if said != "missing" else "stale")
+        back = back_to(still_searched(request, "/sources"), "/sources")
+        return redirect(back, said if said != "missing" else "stale")
 
     @app.post("/sources/{source_id}/delete")
-    def delete_source(source_id: int, version: int = Form(...)):
+    def delete_source(request: Request, source_id: int, version: int = Form(...)):
         said = sources.delete(db, source_id, version)
-        return redirect("/sources", said if said != "missing" else "stale")
+        back = back_to(still_searched(request, "/sources"), "/sources")
+        return redirect(back, said if said != "missing" else "stale")
 
     @app.get("/profile", response_class=HTMLResponse)
     def profile(request: Request):

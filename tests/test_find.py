@@ -90,6 +90,28 @@ def test_everything_is_searched_as_a_word_is_typed(full, monkeypatch, indexed):
     assert "Nothing found for “pokemon filler”" in nothing and 'id="results"' in nothing
 
 
+def test_a_whole_word_comes_before_a_newer_begun_one(full):
+    c, db = full
+    ids = [r["id"] for r in db.all("SELECT id FROM items ORDER BY id LIMIT 2")]
+    for item, title, at in ((ids[0], "AI model", "2026-01-01"), (ids[1], "Aid sent", "2026-02-01")):
+        db.run("UPDATE items SET title = ?, published = ? WHERE id = ?", title, at, item)
+    page = c.get("/search?q=ai").text
+    assert 0 < page.index("AI model") < page.index("Aid sent")
+    assert "Pokémon" in c.get("/search", params={"q": "poke\u0301mon"}).text  # é as two letters
+
+
+def test_saving_a_source_comes_back_to_the_search(full):
+    c, db = full
+    row = db.one("SELECT id, version FROM sources")
+    r = c.post(
+        f"/sources/{row['id']}/edit",
+        data={"section": "ai", "limit": 5, "version": row["version"]},
+        headers={**ORIGIN, "Referer": "http://testserver/sources?q=weekly"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"].startswith("/sources?q=weekly&note=")
+
+
 def test_sources_are_searched_on_the_page_so_an_open_edit_is_kept(full):
     page = full[0].get("/sources?q=weekly").text
     assert 'data-find="source-list"' in page and "data-live" not in page

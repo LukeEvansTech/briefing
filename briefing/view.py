@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 from typing import Any
 
@@ -88,22 +89,26 @@ def day_items(db: DB, day: str, q: Any, page: int) -> dict:
 
 
 def search(db: DB, text: str, page: int) -> dict:
-    """Items whose title or text holds every word typed, newest first; the index wants its start."""
-    words = WORD.findall(text)[:12]
+    """Items whose title or text holds every word typed, newest first. With the index a word may
+    be only begun, and items holding the words whole come first, or "AI" would drown in "aid"."""
+    words = WORD.findall(unicodedata.normalize("NFC", text))[:12]
     if not words:
         return {"items": [], "pg": pages.pager(1, PER_PAGE, 0), "how": ""}
     if has_fts(db):
-        match = " ".join(f'"{w}"*' for w in words)  # the start of a word, so typing narrows
-        cond, args = "i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)", [match]
+        cond = "i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)"
+        args = [" ".join(f'"{w}"*' for w in words)]
+        order, whole = f"{cond} DESC, ", [" ".join(f'"{w}"' for w in words)]
     else:
         cond = " AND ".join("(i.title LIKE ? OR i.text LIKE ?)" for _ in words)
         args = [x for w in words for x in (f"%{w}%", f"%{w}%")]
+        order, whole = "", []
     total = db.one(f"SELECT COUNT(*) AS n FROM items i WHERE {cond}", *args)["n"]  # nosec B608
     pg = pages.pager(page, PER_PAGE, total)
     rows = db.all(
-        f"{letter.ITEM_SQL} WHERE {cond} ORDER BY COALESCE(i.published, i.fetched) DESC, i.id DESC"  # nosec B608
-        " LIMIT ? OFFSET ?",
+        f"{letter.ITEM_SQL} WHERE {cond} ORDER BY {order}"  # nosec B608
+        " COALESCE(i.published, i.fetched) DESC, i.id DESC LIMIT ? OFFSET ?",
         *args,
+        *whole,
         PER_PAGE,
         pg.offset,
     )
