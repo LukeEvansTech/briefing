@@ -2,7 +2,9 @@
   model's sentence as escaped text, and the vote buttons. here is the page to come back to. -#}
 {%- import "fieldkit_page.html" as p -%}
 {%- macro row(i, here, lead=false, reading=false, tag="", day_link=false) -%}
-<div class="item{{ ' lead-story' if lead }}" id="item-{{ i.id }}">
+{#- a finder searches the story's words, not its buttons -#}
+<div class="item{{ ' lead-story' if lead }}" id="item-{{ i.id }}"
+  {%- if reading %}{% set others = (i.also or []) | map(attribute="source_title") | list %} data-q="{{ ([i.title, i.source_title, i.section_label, i.kit, i.customer, i.summary, i.why, i.line, tag] + others) | select | join(" ") }}"{% endif %}>
   <div>
     <small class="muted">{{ i.source_title }} · {{ p.when(i.when, relative=true) }}
       {%- if i.others and not i.also %} · also reported by {{ i.others }}{% endif -%}
@@ -48,9 +50,9 @@
 {%- endif %}
 {%- endmacro -%}
 
-{%- macro search_box(q="") -%}
-<form class="panel filters" method="get" action="/search" role="search">
-  {{ p.text("q", "Search everything", q, type="search", grow=true) }}
+{%- macro search_box(q="", live=false) -%}
+<form class="panel filters" method="get" action="/search" role="search"{% if live %} data-live="results"{% endif %}>
+  {{ p.text("q", "Search everything", q, type="search", grow=true, id="everything") }}
   {{ p.buttons(label="Search") }}
 </form>
 {%- endmacro -%}

@@ -36,7 +36,8 @@
   <ul class="plain">{% for label, score in topics %}<li class="between"><span>{{ label }}</span><span class="num">{{ "%+g" | format(score) if score else "0" }}</span></li>{% endfor %}</ul>
 </section>
 </div>
-<section class="panel">
+{% if votes %}{{ p.finder("votes", label="Search the last votes", placeholder="Title or source") }}{% endif %}
+<section class="panel" id="votes">
   {{ p.panel_head("Last votes", votes | length) }}
   {%- if votes %}
   <ul class="plain">{% for v in votes %}<li><a href="{{ v.url | reddit(reddit_client) }}" rel="noopener noreferrer">{{ v.title }}</a>

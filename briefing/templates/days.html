@@ -2,7 +2,12 @@
 {%- block title %}Days{% endblock -%}
 {%- import "_items.html" as it with context -%}
 {%- block main -%}
-{{ it.search_box() }}
+{% call p.fold("Search everything") %}{{ it.search_box() }}{% endcall %}
+<form class="panel filters" method="get" action="/days" data-live="results">
+  {{ p.text("q", "Find a day", q, type="search", grow=true, placeholder="Day, month or date") }}
+  {{ p.buttons("/days" if q else "") }}
+</form>
+<div class="stack" id="results">
 {{ p.page_head("Days", pg.total, "edition", level=1, sep=true) }}
 {%- if days %}
 <section class="panel"><table>
@@ -18,8 +23,11 @@
   {%- endfor %}
   </tbody>
 </table></section>
-{{ p.pager(pg, "/days", {}, "editions") }}
+{{ p.pager(pg, "/days", {"q": q}, "editions") }}
+{%- elif q %}
+{{ p.empty("No edition matches “" ~ q ~ "”", "This finds days. Search everything finds stories.", "Show all", "/days") }}
 {%- else %}
 {{ p.empty("No editions yet", "An edition is built every morning from what the feeds carried.") }}
 {%- endif %}
+</div>
 {%- endblock -%}

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from datetime import date
 from typing import Any
 
-from fieldkit import pages
+from fieldkit import find, pages
 from fieldkit.db import DB
 
 from . import db as store
@@ -16,6 +18,7 @@ from .sources import shown
 
 PER_PAGE = 50
 ORDER = " ".join(f"WHEN '{s}' THEN {n}" for n, s in enumerate(SLUGS))  # slugs, never input
+LABEL = " ".join(f"WHEN '{s}' THEN '{label}'" for s, label in LABELS.items())  # fixed, never input
 WORD = re.compile(r"\w+", re.U)
 
 
@@ -47,8 +50,18 @@ def day_items(db: DB, day: str, q: Any, page: int) -> dict:
         where.append("i.pick = 1")
     if q.get("unvoted"):
         where.append("i.vote IS NULL")
+    if q.get("q"):
+        where.append(
+            "found(?, i.title, s.title, i.kit, i.customer, i.summary, i.why, i.text,"
+            f" CASE COALESCE(i.section, 'other') {LABEL} END)"
+        )
+        args.append(q["q"])
     cond = " AND ".join(where)  # fixed pieces; values are bound
-    total = db.one(f"SELECT COUNT(*) AS n FROM items i WHERE {cond}", *args)["n"]  # nosec B608
+    total = db.one(
+        "SELECT COUNT(*) AS n FROM items i JOIN sources s ON s.id = i.source_id"  # nosec B608
+        f" WHERE {cond}",
+        *args,
+    )["n"]
     pg = pages.pager(page, PER_PAGE, total)
     rows = db.all(
         f"{letter.ITEM_SQL} WHERE {cond} ORDER BY CASE COALESCE(i.section, 'other') {ORDER} END,"  # nosec B608
@@ -76,22 +89,26 @@ def day_items(db: DB, day: str, q: Any, page: int) -> dict:
 
 
 def search(db: DB, text: str, page: int) -> dict:
-    """Items whose title or text holds every word, newest first."""
-    words = WORD.findall(text)[:12]
+    """Items whose title or text holds every word typed, newest first. With the index a word may
+    be only begun, and items holding the words whole come first, or "AI" would drown in "aid"."""
+    words = WORD.findall(unicodedata.normalize("NFC", text))[:12]
     if not words:
         return {"items": [], "pg": pages.pager(1, PER_PAGE, 0), "how": ""}
     if has_fts(db):
-        match = " ".join('"' + w.replace('"', "") + '"' for w in words)  # each word a phrase
-        cond, args = "i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)", [match]
+        cond = "i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)"
+        args = [" ".join(f'"{w}"*' for w in words)]
+        order, whole = f"{cond} DESC, ", [" ".join(f'"{w}"' for w in words)]
     else:
         cond = " AND ".join("(i.title LIKE ? OR i.text LIKE ?)" for _ in words)
         args = [x for w in words for x in (f"%{w}%", f"%{w}%")]
+        order, whole = "", []
     total = db.one(f"SELECT COUNT(*) AS n FROM items i WHERE {cond}", *args)["n"]  # nosec B608
     pg = pages.pager(page, PER_PAGE, total)
     rows = db.all(
-        f"{letter.ITEM_SQL} WHERE {cond} ORDER BY COALESCE(i.published, i.fetched) DESC, i.id DESC"  # nosec B608
-        " LIMIT ? OFFSET ?",
+        f"{letter.ITEM_SQL} WHERE {cond} ORDER BY {order}"  # nosec B608
+        " COALESCE(i.published, i.fetched) DESC, i.id DESC LIMIT ? OFFSET ?",
         *args,
+        *whole,
         PER_PAGE,
         pg.offset,
     )
@@ -110,15 +127,27 @@ def edition(db: DB, day: str = "") -> Any:
     )
 
 
-def days(db: DB, page: int) -> dict:
-    total = db.one(f"SELECT COUNT(*) AS n FROM days d WHERE {HAS_ITEMS}")["n"]  # nosec B608
-    pg = pages.pager(page, PER_PAGE, total)
-    rows = db.all(
-        f"SELECT * FROM days d WHERE {HAS_ITEMS} ORDER BY day DESC LIMIT ? OFFSET ?",  # nosec B608
-        PER_PAGE,
-        pg.offset,
+def _is_day(word: str, day: str, mail_state: str) -> bool:
+    """Whether a typed word fits this day. One or two digits are the day of the month, or the 2
+    of "2 Jan" would be found in every date of 2026."""
+    d = date.fromisoformat(day)
+    if word.isdecimal() and len(word) < 3:
+        return int(word) == d.day
+    return ("-" in word and word in day) or find.matches(
+        word, f"{d:%A %B %Y}", mail_state or "not mailed"
     )
-    return {"days": [{**dict(r), "counts": letter.counts(r)} for r in rows], "pg": pg}
+
+
+def days(db: DB, page: int, q: str = "") -> dict:
+    # one row a day, and SQLite cannot name a month: matched here, before the page is cut
+    rows = [
+        r
+        for r in db.all(f"SELECT * FROM days d WHERE {HAS_ITEMS} ORDER BY day DESC")  # nosec B608
+        if all(_is_day(word, r["day"], r["mail_state"]) for word in q.split())
+    ]
+    pg = pages.pager(page, PER_PAGE, len(rows))
+    shown = rows[pg.offset : pg.offset + PER_PAGE]
+    return {"days": [{**dict(r), "counts": letter.counts(r)} for r in shown], "pg": pg, "q": q}
 
 
 def sources(db: DB, q: Any) -> list[dict]:
