@@ -35,6 +35,7 @@ def test_sort_and_edition_commands_record_their_runs(settings, capsys, monkeypat
         fetch.LEFT,
         "candidates",
         "ranked",
+        "same event",
         "articles",
         "mail",
     ]

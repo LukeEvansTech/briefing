@@ -421,44 +421,21 @@ def test_edition_sorts_the_backlog_and_counts_what_is_left(settings, db):
     assert left["count"] == 1
 
 
-def test_same_as_is_checked():
-    answer = {
-        "ranked": [
-            {"id": 1, "same_as": 2},
-            {"id": 2, "same_as": 2},
-            {"id": 3, "same_as": 99},
-            {"id": 4, "same_as": True},
-            {"id": 5, "same_as": "1"},
-            {"id": 99, "same_as": 1},
-        ]
-    }
-    assert edition.same(answer, {1, 2, 3, 4, 5}) == {1: 2}
-
-
-def test_reports_of_one_event_are_ranked_in_one_batch(monkeypatch):
-    """same_as joins candidates of one call, so stories whose keys start alike share a batch."""
-    keys = ["widgetd flaw exploited", "new phone", "widgetd flaw patch", "old film", "a", "b"]
-    reps = [{"id": n, "source_score": float(n), "story": k} for n, k in enumerate(keys, 1)]
-    batches = []
-    monkeypatch.setattr(edition, "RANK_CHUNK", 2)
-    monkeypatch.setattr(edition, "rank_prompt", lambda _db, chunk: batches.append(chunk) or "")
-    monkeypatch.setattr(edition.models, "ask", lambda *a, **k: None)
-    assert edition.rank(None, None, reps) is None
-    assert [1, 3] in [sorted(r["id"] for r in chunk) for chunk in batches]
-    # a run that would straddle the edge of a call moves whole into the next one
-    rows = [{"id": n, "story": k} for n, k in enumerate(["a", "b", "c x", "c y", "d"], 1)]
-    assert [[r["id"] for r in b] for b in edition.batches(rows, 3)] == [[1, 2], [3, 4, 5]]
-    long = [{"id": n, "story": f"c {n}"} for n in range(1, 6)]  # longer than a call: cut at size
-    assert [len(b) for b in edition.batches(long, 2)] == [2, 2, 1]
+def test_same_event_answer_is_checked():
+    answer = {"same": [[1, 2, 3], [4, 99], [True, 5], ["1", 5], "nonsense", [], [5]]}
+    assert edition.same(answer, {1, 2, 3, 4, 5}) == [(1, 2), (1, 3)]
+    assert edition.same({"same": []}, {1, 2}) == []
+    for bad in (None, [], {}, {"same": "x"}, {"same": [1, 2]}, {"same": [[1, 99], [1, 1]]}):
+        assert edition.same(bad, {1, 2}) is None
 
 
 def test_groups_are_led_by_the_best_ranked():
     ranks = {1: (50.0, ""), 2: (90.0, ""), 3: (70.0, ""), 4: (10.0, "")}
-    lead = edition.groups([1, 2, 3, 4], {1: 3, 3: 2}, ranks)
+    lead = edition.groups([1, 2, 3, 4], [(1, 3), (3, 2)], ranks)
     assert lead == {1: 2, 2: 2, 3: 2, 4: 4}
 
 
-def test_one_event_from_three_sources_is_one_pick(settings, db):
+def test_one_event_from_three_sources_is_one_pick(settings, db, monkeypatch):
     s = settings()
     made = []
     for n in range(3):
@@ -467,10 +444,13 @@ def test_one_event_from_three_sources_is_one_pick(settings, db):
     for n, i in enumerate(made):
         db.run(
             "UPDATE items SET sorted_at = fetched, section = 'security', story = ? WHERE id = ?",
-            f"flaw key {n}",
+            f"key {n} flaw",
             i,
         )
     a, b, c = made
+    # each is ranked in a call of its own, under a key that starts with another word
+    monkeypatch.setattr(edition, "RANK_CHUNK", 1)
+    scores = {a: 60, b: 90, c: 70}
 
     def ranked(prompt):
         if not prompt.startswith("TASK: rank"):
@@ -478,14 +458,15 @@ def test_one_event_from_three_sources_is_one_pick(settings, db):
         return json.dumps(
             {
                 "ranked": [
-                    {"id": a, "score": 60, "why": "A.", "same_as": b},
-                    {"id": b, "score": 90, "why": "B.", "same_as": None},
-                    {"id": c, "score": 70, "why": "C.", "same_as": a},
+                    {"id": i, "score": n} for i, n in scores.items() if f'"id": {i},' in prompt
                 ]
             }
         )
 
-    edition.run(db, s, mail=False, model=data.Model(ranked), read=lambda _u: "")
+    model = data.Model(ranked, same=json.dumps({"same": [[a, b, c, c]]}))
+    edition.run(db, s, mail=False, model=model, read=lambda _u: "")
+    stage = db.one("SELECT count FROM edition_run_sources WHERE name = 'same event'")
+    assert stage["count"] == 2  # two stories folded into a third
     assert [r["id"] for r in db.all("SELECT id FROM items WHERE pick = 1")] == [b]
     assert len({r["story"] for r in db.all("SELECT story FROM items")}) == 1
     assert json.loads(db.one("SELECT counts FROM days")["counts"])["stories"] == 1
@@ -498,6 +479,17 @@ def test_one_event_from_three_sources_is_one_pick(settings, db):
     ]
     _subject, html, _text = letter.render(s, page)
     assert 'href="https://news.example/flaw2/0"' in html and "Also reported by" in html
+
+
+def test_an_edition_goes_out_when_the_same_event_call_fails(settings, db):
+    ids = sorted_items(db)
+    model = data.Model(answer, same="not json")
+    _run_id, said = edition.run(db, settings(), mail=False, model=model, read=lambda _u: "")
+    assert said == "built"
+    assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1")["n"] == len(ids)
+    stage = db.one("SELECT * FROM edition_run_sources WHERE name = 'same event'")
+    assert stage["partial"] and stage["error"] == "the model gave no usable answer"
+    assert db.one("SELECT status FROM edition_runs")["status"] == "partial"
 
 
 def test_catch_up_only_after_todays_slot(settings, db):

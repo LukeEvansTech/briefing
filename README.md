@@ -20,7 +20,9 @@ items up and down.
   folds reports of one story together, ranks them against the owner's profile and past votes
   with the write model (at most 240 stories, those from the best-scored sources first, 50 a
   call; a call that fails twice is skipped, and its stories and the rest wait for the next
-  edition while they are still inside the 36 hours), picks up to 25 (each section's best two
+  edition while they are still inside the 36 hours), asks, over all of them in one call, which
+  report the same event so each event is shown once with its other sources named (when that call
+  fails twice the edition goes out without it and its run reads partial), picks up to 25 (each section's best two
   scored 40 or more first, then the rest by score, at most 5 a section), summarises each
   from its article (or the feed text when the page cannot be read), keeps the picture the
   page names for itself, and mails the day, under one "Open in Briefing" button: the lead story, For your customers, Affects your kit,

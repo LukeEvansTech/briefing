@@ -34,6 +34,11 @@ def test_good_answer():
     }
 
 
+def test_a_version_number_does_not_cost_a_story_its_key():
+    answer = {"items": [{"id": 1, "section": "security", "story": "widgetd 25.12.7 flaw"}]}
+    assert sort.validate(answer, {1}, KIT, CUSTOMER)[1]["story"] == "widgetd 25 12 7 flaw"
+
+
 def test_hostile_answer_is_reduced_to_checked_values():
     answer = {
         "items": [
