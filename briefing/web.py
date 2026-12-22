@@ -8,6 +8,7 @@ import re
 import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -54,6 +55,17 @@ RUN_CODES = {
 def back_to(text: str, default: str = "/") -> str:
     """A page of this app to return to after a form, never another site."""
     return text if LOCAL.fullmatch(text or "") else default
+
+
+def still_searched(request: Request, back: str) -> str:
+    """``back`` with the search typed since the page was drawn, which only its address holds."""
+    try:
+        now = urlsplit(request.headers.get("referer", ""))
+    except ValueError:
+        return back
+    if now.path != back.partition("?")[0]:
+        return back
+    return f"{now.path}?{now.query}" if now.query else now.path
 
 
 CUT = (
@@ -153,8 +165,8 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         )
 
     @app.get("/days", response_class=HTMLResponse)
-    def days(request: Request):
-        found = view.days(db, page_number(request))
+    def days(request: Request, q: str = ""):
+        found = view.days(db, page_number(request), q.strip())
         return page(request, "days.html", "days", **found)
 
     @app.get("/days/{day}", response_class=HTMLResponse)
@@ -167,7 +179,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             n = view.day_page_of(db, day, int(q["item"])) or 1
             return RedirectResponse(f"/days/{day}?page={n}#item-{q['item']}", status_code=303)
         found = view.day_items(db, day, q, page_number(request))
-        query = {k: q[k] for k in ("section", "source", "picks", "unvoted") if q.get(k)}
+        query = {k: q[k] for k in ("q", "section", "source", "picks", "unvoted") if q.get(k)}
         return page(
             request, "day.html", "days", day=row, query=query, counts=letter.counts(row), **found
         )
@@ -179,7 +191,11 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     @app.post("/items/{item_id}/vote")
     def vote(
-        item_id: int, rating: str = Form(...), version: int = Form(...), back: str = Form("/")
+        request: Request,
+        item_id: int,
+        rating: str = Form(...),
+        version: int = Form(...),
+        back: str = Form("/"),
     ):
         # what fieldkit's rating buttons post: good, bad or bad:<reason>
         way, _, reason = rating.partition(":")
@@ -188,12 +204,12 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         said = votes.vote(db, item_id, way, version, reason)
         if said == "missing":
             raise pages.not_found("No such item.", "Open Today", "/")
-        return redirect(back_to(back), said, f"#item-{item_id}")
+        return redirect(back_to(still_searched(request, back)), said, f"#item-{item_id}")
 
     @app.get("/sources", response_class=HTMLResponse)
     def source_list(request: Request):
         q = request.query_params
-        query = {k: q[k] for k in ("section", "enabled", "failing") if q.get(k)}
+        query = {k: q[k] for k in ("q", "section", "enabled", "failing") if q.get(k)}
         return page(
             request,
             "sources.html",
@@ -251,13 +267,15 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     @app.post("/sources/{source_id}/enabled")
     def set_enabled(
+        request: Request,
         source_id: int,
         enabled: int = Form(...),
         version: int = Form(...),
         back: str = Form("/sources"),
     ):
         said = sources.change(db, source_id, version, {"enabled": int(bool(enabled))})
-        return redirect(back_to(back, "/sources"), said if said != "missing" else "stale")
+        back = back_to(still_searched(request, back), "/sources")
+        return redirect(back, said if said != "missing" else "stale")
 
     @app.post("/sources/{source_id}/edit")
     def edit_source(

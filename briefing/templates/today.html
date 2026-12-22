@@ -13,6 +13,8 @@
   <a class="btn" href="/days/{{ day.day }}">Everything that day</a>
 {% endcall %}
 {% call p.fold("Search everything") %}{{ it.search_box() }}{% endcall %}
+{% if page.lead or page.customers or page.kit or page.sections %}{{ p.finder("edition", label="Search this edition", placeholder="Title, source or summary") }}{% endif %}
+<div class="stack" id="edition">
 {%- if not (page.lead or page.customers or page.kit or page.sections) %}
 {% if not archived %}{{ p.empty("Nothing picked", day.mail_state or "This edition had no stories.") }}{% endif %}
 {%- elif page.lead %}
@@ -24,6 +26,7 @@
 {%- for slug, label, members in page.sections %}
 {{ it.group(label, members, here, reading=true) }}
 {%- endfor %}
+</div>
 {% if not archived %}<p class="muted">{{ p.count(page.rest, "more item", "more items") }} on <a href="/days/{{ day.day }}">the day page</a>.</p>{% endif %}
 {%- endif %}
 {%- endblock -%}
