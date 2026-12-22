@@ -103,7 +103,8 @@ def validate(answer: Any, ids: set[int], kit: list[str], customer: list[str]) ->
             continue
         section = row.get("section")
         story = row.get("story")
-        story = story.strip().lower() if isinstance(story, str) else ""
+        # a version number's dots ("openwrt 25.12.7 flaw") must not cost the item its key
+        story = story.strip().lower().replace(".", " ") if isinstance(story, str) else ""
         found_kit = _pick(row.get("kit"), kit)
         out[item_id] = {
             "section": section if section in SLUGS else "other",

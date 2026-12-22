@@ -152,6 +152,8 @@ class Fake:
                     for n, c in enumerate(ranked)
                 ]
             }
+        elif task.startswith("TASK: find"):
+            out = {"same": []}
         else:
             title = data.get("title", "the story")
             out = {"summary": f"This is an invented summary of {title}. It says what happened."}

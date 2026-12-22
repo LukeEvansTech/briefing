@@ -106,9 +106,11 @@ def items(db, source_id, made: list[Entry]) -> list[int]:
 
 class Model:
     """A stand-in model answering each prompt with the next of ``answers`` (a string, or a
-    function of the prompt)."""
+    function of the prompt). The question which stories report one event gets ``same`` and is
+    not kept in ``prompts``."""
 
-    def __init__(self, *answers, finish: str = "stop") -> None:
+    def __init__(self, *answers, finish: str = "stop", same: str = '{"same": []}') -> None:
+        self.same = same
         self.answers = list(answers)
         self.prompts: list[str] = []
         self.budgets: list[int | None] = []  # max_tokens of each call
@@ -119,6 +121,8 @@ class Model:
     def complete_full(self, prompt, *_a, **_kw):
         from fieldkit.llm import Completion  # pylint: disable=import-outside-toplevel
 
+        if prompt.startswith("TASK: find"):
+            return Completion(self.same, self.finish)
         self.prompts.append(prompt)
         self.budgets.append(_a[1] if len(_a) > 1 else _kw.get("max_tokens"))
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
