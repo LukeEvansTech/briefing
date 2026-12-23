@@ -1,4 +1,4 @@
-{#- One item as a list row: title linking to its stored address, source and time, the
+{#- One item as a list row: title linking to its article page, source and time, the
   model's sentence as escaped text, and the vote buttons. here is the page to come back to. -#}
 {%- import "fieldkit_page.html" as p -%}
 {%- macro row(i, here, lead=false, reading=false, tag="", day_link=false) -%}
@@ -11,7 +11,7 @@
       {%- if i.kit %} · {{ i.kit }}{% endif -%}
       {%- if i.customer %} · {{ i.customer }}{% endif -%}
     </small>
-    <b{% if reading %} class="story-title"{% endif %}><a href="{{ i.url | reddit(reddit_client) }}" rel="noopener noreferrer">{{ i.title }}</a></b>
+    <b{% if reading %} class="story-title"{% endif %}><a href="/items/{{ i.id }}">{{ i.title }}</a></b>
     {%- if i.also %}<br><small class="muted">Also reported by
       {%- for o in i.also %} <a href="{{ o.url | reddit(reddit_client) }}" rel="noopener noreferrer">{{ o.source_title }}</a>{{ "," if not loop.last }}{% endfor %}</small>{% endif %}
     {%- if tag %}<p>{{ p.badge(tag, "bad") }}</p>{% endif %}

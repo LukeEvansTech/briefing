@@ -21,16 +21,26 @@ from fieldkit.db import DB
 from fieldkit.llm import LLM, Completion, parse_json
 
 from .config import SLUGS, Settings
+from .feeds import squash
 
 log = logging.getLogger(__name__)
 TIMEOUT = 300  # seconds a model call may take: a big batch under load took longer than 180
 
+URLISH = re.compile(r"https?://|www\.|[<>]", re.I)
 DATA = re.compile(r"<data>\n(.*)\n</data>", re.S)
 
 
 def data_block(value: Any) -> str:
     """The prompt's data, as JSON. ``<`` is escaped so the text cannot close the block."""
     return "<data>\n" + json.dumps(value, ensure_ascii=False).replace("<", "\\u003c") + "\n</data>"
+
+
+def sentence(value: Any, cap: int) -> str:
+    """A model's sentence, kept only as short plain text: no links, no markup."""
+    if not isinstance(value, str):
+        return ""
+    text = squash(value)
+    return "" if URLISH.search(text) else text[:cap]
 
 
 class _Watched:
@@ -156,7 +166,12 @@ class Fake:
             out = {"same": []}
         else:
             title = data.get("title", "the story")
-            out = {"summary": f"This is an invented summary of {title}. It says what happened."}
+            out = {
+                "summary": f"This is an invented summary of {title}. It says what happened.",
+                "points": [f"An invented point about {title}.", "A second invented point."],
+                "matters": "It matters for an invented reason.",
+                "know": "There is an invented date to remember.",
+            }
         return Completion(json.dumps(out), "stop")
 
     def _sort(self, item: dict, data: dict) -> dict:

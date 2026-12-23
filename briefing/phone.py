@@ -1,16 +1,16 @@
 """The phone app's own routes under ``/api/v1``: the newest edition as the Today page shows
-it, and the vote. Shapes follow ``fieldkit.api``; the words (group titles, the day, the tag)
-are sent ready to show, so the phone copies no rule."""
+it, a story's article, and the vote. Shapes follow ``fieldkit.api``; the words (group titles,
+the day, the tag) are sent ready to show, so the phone copies no rule."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from fastapi import Body, Request, Response
-from fieldkit import api, images, pages
+from fieldkit import api, guard, images, pages
 from fieldkit.db import DB
 
-from . import letter, view, votes
+from . import copies, letter, view, votes
 
 
 def _vote(row: Any) -> dict:
@@ -94,7 +94,7 @@ def _edition(page: dict, note: str) -> dict:
     }
 
 
-def mount(app: Any, db: DB) -> None:
+def mount(app: Any, db: DB, copier: copies.Copier) -> None:
     @app.get(f"{api.PREFIX}/today")
     def _today(day: str = "") -> dict:
         return today(db, day)
@@ -113,6 +113,23 @@ def mount(app: Any, db: DB) -> None:
             raise api.Problem(404, "No picture for this item.")
         # the stored JPEG, kept a day and then checked by its ETag (a 304 carries no bytes)
         return images.response(request, bytes(row["image"]), max_age=86400)
+
+    @app.get(f"{api.PREFIX}/items/{{item_id}}/article")
+    def _article(item_id: int, request: Request) -> dict:
+        """The story to read. While ``waiting`` says something, ask again in a moment."""
+        found = copies.view(db, copier if guard.opened_by_person(request) else None, item_id)
+        if found is None:
+            raise api.Problem(404, "This story is no longer here.")
+        return {**found, "at": api.iso(found["at"])}
+
+    @app.get(f"{api.PREFIX}/items/{{item_id}}/pictures/{{name}}")
+    def _article_picture(item_id: int, name: str, request: Request) -> Response:
+        row = db.one(
+            "SELECT jpeg FROM article_pictures WHERE item_id = ? AND name = ?", item_id, name
+        )
+        if row is None:
+            raise api.Problem(404, "No picture of that name.")
+        return images.response(request, bytes(row["jpeg"]), immutable=True)
 
     @app.put(f"{api.PREFIX}/items/{{item_id}}/vote")
     def _press(item_id: int, body: dict = Body(...)) -> dict:
