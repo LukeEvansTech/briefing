@@ -6,6 +6,7 @@ in for Reddit without a network. Errors never carry a credential or Reddit's own
 
 from __future__ import annotations
 
+import json
 import re
 import time
 import urllib.parse
@@ -134,6 +135,7 @@ def picture(d: dict) -> str:
     return wide[0] if wide else (usable[-1][1] if usable else "")
 
 
+IMAGE_FILE = re.compile(r"\.(?:jpe?g|png|gifv?|webp|mp4)(?:$|\?)", re.I)
 GONE = ("[removed]", "[deleted]")
 
 
@@ -153,8 +155,8 @@ class Post:
         text = text.strip() if isinstance(text, str) and text.strip() not in GONE else ""
         link = web_link(d.get("url")) if not d.get("is_self") else ""
         host = urllib.parse.urlsplit(link).hostname or ""
-        if f".{host}".endswith((".reddit.com", ".redd.it")):
-            link = ""
+        if f".{host}".endswith((".reddit.com", ".redd.it")) or IMAGE_FILE.search(link):
+            link = ""  # nothing to read there: the post's own picture shows it
         gallery = _gallery(d)
         one = picture(d) if not gallery and not (link and not text) else ""
         return cls(text, link, tuple(gallery or ([one] if one else [])))
@@ -184,9 +186,10 @@ def _posts(out: Any) -> list[dict]:
     children = data.get("children") if isinstance(data, dict) else None
     if not isinstance(children, list):
         raise FeedError("Reddit: not a listing")
-    return [
+    out = json.loads(json.dumps(children, ensure_ascii=False).encode("utf-8", "replace"))
+    return [  # without half an emoji, which could be neither stored nor sent
         c["data"]
-        for c in children
+        for c in out
         if isinstance(c, dict) and c.get("kind") == "t3" and isinstance(c.get("data"), dict)
     ]
 

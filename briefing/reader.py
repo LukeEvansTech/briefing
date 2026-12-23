@@ -14,6 +14,7 @@ import itertools
 import json
 import re
 import textwrap
+import time
 import urllib.error
 import urllib.parse
 from html.parser import HTMLParser
@@ -32,12 +33,13 @@ TEASER_MAX = 1200  # a page that says it is for subscribers and gives less than 
 TEXT_MAX = 200_000  # characters of one copy; far past any real article
 BLOCKS_MAX = 1500
 IMAGES_MAX = 20
-DEPTH_MAX = 150  # elements inside elements; only a hostile page goes deeper
+DEPTH_MAX = 100  # elements inside elements; only a hostile page goes deeper
 ENDS = (".", "!", "?", ":", "…")
 CUT = "The rest of this article is on the publisher's page."
 
 SHORT = "the page gave too little text, as a subscriber-only or blocked page does"
 SUBSCRIBERS = "it is for subscribers only"
+NO_PAGE = "it is a file, not a web page"
 SCRIPTED = "its page only works in a browser"
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source"}
@@ -68,6 +70,10 @@ FURNITURE = re.compile(
     r"|(?:image|photo|picture)(?: credit)?: |read more: |also read: |see also: ).{0,300}",
     re.I,
 )
+# the part of a picture's address that names a size, not a picture
+SIZED = re.compile(
+    r"(?<=[?&])(?:w|h|q|width|height|quality|resize|fit|dpr|ssl|format|auto)=[^&]*&?"
+)
 # what a heading's own link adds to its words
 LINK_MARK = re.compile(r"\s*(?:copy link(?: to \w+)?|permalink|[#¶§])$", re.I)
 # pages whose entry is drawn by a script in the browser: what they send is about something else
@@ -88,6 +94,15 @@ class _Node:
                 if kid.tag in tags:
                     yield kid
                 yield from kid.find(*tags)
+
+    def top(self, *tags: str) -> Iterator[_Node]:
+        """As ``find``, but none that sits inside another, or inside what is never shown."""
+        for kid in self.kids:
+            if isinstance(kid, _Node):
+                if kid.tag in tags:
+                    yield kid
+                elif kid.tag not in DROP:
+                    yield from kid.top(*tags)
 
 
 class _Tree(HTMLParser):
@@ -189,10 +204,11 @@ def _number(text: str) -> int:
 def _srcset(text: str) -> str:
     """The address in a ``srcset`` nearest above the width a phone or a page shows."""
     sized = []
-    for m in re.finditer(r"(\S+?)(?:\s+(\d+)(?:\.\d+)?([wx]))?\s*(?:,\s|,?$)", text):
-        if m[1].strip(","):
-            wide = int(m[2] or 1) * (1 if m[3] == "w" else 600)
-            sized.append((wide, m[1].strip(",")))
+    for part in re.split(r",\s+|(?<=\d[wx]),", text[:20_000]):
+        address, *size = part.strip(", \n\t").split()[:2] or [""]
+        wide = _number(size[0]) if size else 1
+        if address:
+            sized.append((wide * (600 if not size or size[0].endswith("x") else 1), address))
     wanted = [s for s in sized if s[0] >= 1000]
     return min(wanted)[1] if wanted else max(sized)[1] if sized else ""
 
@@ -249,7 +265,7 @@ class _Blocks:
         url = _image(node, self.base)
         if not url:
             return False
-        key = url.split("?")[0]
+        key = SIZED.sub("", url)
         if key in self.seen:
             return True
         self.seen.add(key)
@@ -259,12 +275,12 @@ class _Blocks:
         return True
 
     def figure(self, node: _Node) -> bool:
-        captions = " ".join(squash(_words(c, DROP)) for c in node.find("figcaption"))
         pictures = list(node.find("picture"))
         inside = {id(i) for p in pictures for i in p.find("img")}
         pictures += [i for i in node.find("img") if id(i) not in inside]
         if not pictures or any(node.find("pre", "table")):
             return False
+        captions = " ".join(squash(_words(c, DROP)) for c in node.top("figcaption"))
         for n, picture in enumerate(pictures):
             self.image(picture, node, captions if n == len(pictures) - 1 else "")
         return True
@@ -291,34 +307,28 @@ class _Blocks:
             if text:
                 items.append(text)
                 number += 1
-            inner = [k for k in li.find(*apart) if not self._within(k, li, apart)]
-            for kid in inner:
+            for kid in li.top(*apart):
                 if kid.tag in ("ul", "ol") and not any(kid.find("pre", "table", "img")):
-                    items += [t for t in (squash(_words(n, DROP)) for n in kid.find("li")) if t]
+                    items += [
+                        t for t in (squash(_words(n, DROP | apart)) for n in kid.find("li")) if t
+                    ]
                     continue
                 end()
                 self.one(kid, node, False)
                 first = number
         end()
 
-    @staticmethod
-    def _within(node: _Node, top: _Node, tags: set[str]) -> bool:
-        up = node.up
-        while up is not None and up is not top:
-            if up.tag in tags or up.tag in DROP:
-                return True
-            up = up.up
-        return False
-
     def table(self, node: _Node) -> bool:
+        if any(node.find("table", "pre", "p", "h2", "h3")):
+            return False  # laid out with a table, not a table
         rows = []
         for tr in node.find("tr"):
             cells = [k for k in tr.kids if isinstance(k, _Node) and k.tag in ("td", "th")]
             rows.append([squash(_words(c, DROP)) for c in cells][:12])
         rows = [r for r in rows[:200] if any(r)]
         wide = max(map(len, rows), default=0)
-        if len(rows) < 2 or wide < 2 or any(node.find("table", "pre", "p", "h2", "h3")):
-            return False  # laid out with a table, not a table
+        if len(rows) < 2 or wide < 2:
+            return False
         rows = [r + [""] * (wide - len(r)) for r in rows]
         block = {"type": "table", "header": rows[0], "rows": rows[1:]}
         self.add(block, node, sum(len(c) for r in rows for c in r))
@@ -446,7 +456,7 @@ def _tidy(blocks: list[Block]) -> list[Block]:
             if not begun and b["type"] == "heading" and b["level"] == 1:
                 continue  # the title, which the page already shows
             said_so = b["items"] if b["type"] == "list" else [text]
-            begun = begun or any(len(t) >= 60 or t.endswith(ENDS) for t in said_so)
+            begun = begun or any(len(t) >= 60 or t.rstrip("\"'”’)").endswith(ENDS) for t in said_so)
             if not begun and (b["type"] != "heading" or b["level"] > 3):
                 continue
         begun = begun or b["type"] in ("code", "quote", "table")
@@ -467,6 +477,8 @@ def _capped(blocks: list[Block]) -> list[Block]:
         size += len(json.dumps(b, ensure_ascii=False))
         images += b["type"] == "image"
         if len(out) >= BLOCKS_MAX or size > TEXT_MAX:
+            if not out and b.get("text"):  # one block as long as a book
+                out.append({**b, "text": b["text"][:TEXT_MAX]})
             return [*out, {"type": "paragraph", "text": CUT}]
         if b["type"] != "image" or images <= IMAGES_MAX:
             out.append(b)
@@ -503,13 +515,23 @@ FREE = re.compile(r'"isAccessibleForFree"\s*:\s*"?(true|false)', re.I)
 CHARSET = re.compile(rb"<meta[^>]{0,200}charset=[\"']?\s*([\w-]{2,30})", re.I)
 
 
+# the text encodings of web pages, and the wider one browsers read each narrow name as
+CODEC = re.compile(
+    r"utf-?(?:8|16)|iso-?(?:8859|2022)|windows-|cp\d|x?-?sjis|shift|euc|gb|big5|koi8", re.I
+)
+WIDER = {"iso-8859-1": "cp1252", "latin-1": "cp1252", "latin1": "cp1252", "us-ascii": "cp1252"}
+WIDER |= {"ascii": "cp1252", "gb2312": "gb18030", "gbk": "gb18030"}
+
+
 def decoded(body: bytes, charset: str | None) -> str:
     found = CHARSET.search(body[:4096])
     for name in (charset, found[1].decode("ascii") if found else None):
+        name = WIDER.get((name or "").lower(), name)
         try:
-            if name:
-                return body.decode(name, "replace")
-        except LookupError:
+            if name and CODEC.match(name):
+                # half of an emoji is no text: it could be neither stored nor sent
+                return body.decode(name, "replace").encode("utf-8", "replace").decode()
+        except (LookupError, ValueError):
             continue
     return body.decode("utf-8", "replace")
 
@@ -534,6 +556,18 @@ def page(body: bytes, base: str = "", charset: str | None = None) -> Page:
 
 
 Opener = Callable[..., Any]
+PAGES = ("text/html", "application/xhtml+xml", "text/plain")
+SECONDS = 60  # a whole download: a timeout alone starts again with every byte that comes
+
+
+def body_of(r: Any, limit: int, seconds: float = SECONDS) -> bytes:
+    """Up to ``limit`` bytes of an open response, or TimeoutError when it takes too long."""
+    out, end = bytearray(), time.monotonic() + seconds
+    while len(out) < limit and (part := r.read1(min(65_536, limit - len(out)))):
+        out += part
+        if time.monotonic() > end:
+            raise TimeoutError
+    return bytes(out)
 
 
 def read_page(url: str, opener: Opener | None = None) -> Page:
@@ -543,7 +577,9 @@ def read_page(url: str, opener: Opener | None = None) -> Page:
         raise FeedError("not an http(s) address")
     try:
         with (opener or net.open_public)(url, timeout=30) as r:
-            body, final = r.read(PAGE_MAX), web_link(r.geturl())
+            if r.headers.get("Content-Type") and r.headers.get_content_type() not in PAGES:
+                raise FeedError(NO_PAGE)
+            body, final = body_of(r, PAGE_MAX), web_link(r.geturl())
             charset = r.headers.get_content_charset()
     except urllib.error.HTTPError as e:
         raise FeedError(f"HTTP {e.code}") from None
@@ -551,6 +587,10 @@ def read_page(url: str, opener: Opener | None = None) -> Page:
         raise FeedError("refused: not a public address") from None
     except (OSError, urllib.error.URLError) as e:
         raise FeedError(f"could not connect ({type(e).__name__})") from None
+    if body.startswith(b"%PDF") or (
+        b"\0" in body[:1024] and body[:2] not in (b"\xff\xfe", b"\xfe\xff")
+    ):
+        raise FeedError(NO_PAGE)
     return page(body, final or url, charset)
 
 
@@ -571,7 +611,13 @@ def markdown_blocks(text: str) -> list[Block]:
     """A post's Markdown as blocks, quotes included."""
     out: list[Block] = []
     lines = [ln for ln in text.replace("\r", "").split("\n") if not PICTURE_LINE.fullmatch(ln)]
-    for quoted, part in itertools.groupby(lines, lambda ln: ln.startswith(">") and ln[1:2] != "!"):
+    fenced, marked = False, []
+    for ln in lines:
+        fence = bool(re.match(r" {0,3}(?:```|~~~)", ln))
+        marked.append((not fenced and ln.startswith(">") and ln[1:2] != "!", ln))
+        fenced ^= fence
+    for quoted, group in itertools.groupby(marked, lambda m: m[0]):
+        part = [ln for _, ln in group]
         body = "\n".join(ln.lstrip("> ") if quoted else ln for ln in part)
         found = markdown.plain(markdown.blocks(LINK.sub(r"\1", body)))
         for b in found:

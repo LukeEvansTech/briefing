@@ -193,7 +193,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
 
     @app.get("/items/{item_id}", response_class=HTMLResponse)
     def article(request: Request, item_id: int):
-        found = copies.view(db, copier, item_id)
+        found = copies.view(db, copier if guard.opened_by_person(request) else None, item_id)
         if found is None:
             raise pages.not_found("This story is no longer here.", "Open Today", "/")
         return page(request, "article.html", "today", a=found)

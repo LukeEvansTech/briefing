@@ -3,6 +3,7 @@ the summary made from it. Every page and post here is invented."""
 
 import datetime as dt
 import json
+import time
 import urllib.error
 
 import pytest
@@ -53,15 +54,8 @@ def item(db):
     return dict(db.one(copies.ITEM, item_id))
 
 
-class Still:
-    """A copier with nothing to do."""
-
-    def open(self, _item):
-        return False
-
-
 def seen(db, item):
-    return copies.view(db, Still(), item["id"])
+    return copies.view(db, None, item["id"])
 
 
 # --- the page as blocks ----------------------------------------------------------------------
@@ -108,7 +102,7 @@ def test_an_item_title_said_again_is_dropped(item):
         ),
         (b"<p>Never closed.", "Never closed."),
         (b"<div><p>Inside.</div><p>After.</p>", "Inside.\n\nAfter."),
-        (b"<p>A caf\xe9.</p>", "A caf\xe9."),
+        (b"<p>\x93\xc9t\xe9.\x94</p>", "\u201c\xc9t\xe9.\u201d"),
     ],
 )
 def test_untidy_html_still_gives_its_words(html, text):
@@ -134,6 +128,66 @@ def test_a_paywalled_page_is_not_an_article():
         (said % "false" + "".join(f"<p>{n} {WORDS}</p>" for n in "abc")).encode(), URL
     ).missing
     assert reader.page(b"<p>Subscribe to read this.</p>", URL).missing == reader.SHORT
+
+
+def test_hostile_markup_takes_seconds_not_hours():
+    pages = [
+        f'<img srcset="{"a" * 200_000} b">',
+        '<img srcset="/a.png ' + "9" * 5000 + 'w">',
+        "<figure><img src='/a.png'><figcaption>" * 60 + WORDS * 200,
+        "<table><tr><td>" * 60 + WORDS * 200,
+        "<ul><li>x" * 100 + "<pre>y</pre>" + WORDS * 200,
+        "<blockquote>" * 100 + WORDS * 200,
+        "<p" * 50_000,
+        "&#" * 100_000,
+    ]
+    began = time.monotonic()
+    for html in pages:
+        reader.blocks_of(html, URL)
+    assert time.monotonic() - began < 20  # each was minutes or more, or is a second at worst
+
+
+def test_pictures_and_lists_are_told_apart():
+    html = (
+        '<p>First.</p><img src="/i?url=a.png&w=600"><img src="/i?url=a.png&w=1200">'
+        '<img src="/i?url=b.png&w=600"><img srcset="/c-1.png 600w,/c-2.png 1200w, /c-3.png 2400w">'
+        "<ul><li>One.<ul><li>Two.<ul><li>Three.</li></ul></li></ul></li></ul>"
+        "<h2>More <a>Copy link</a></h2><p>Last.</p>"
+    )
+    blocks = reader.blocks_of(html, "https://n.example/")
+    assert [b["url"][18:] for b in blocks if b["type"] == "image"] == [
+        "i?url=a.png&w=600",
+        "i?url=b.png&w=600",
+        "c-2.png",
+    ]
+    assert [b["items"] for b in blocks if b["type"] == "list"] == [["One.", "Two.", "Three."]]
+    assert [b["text"] for b in blocks if b["type"] == "heading"] == ["More"]
+
+
+@pytest.mark.parametrize(
+    "body, kind",
+    [
+        (b"%PDF-1.7 " + b"words " * 200, "application/pdf"),
+        (b"%PDF-1.7 " + b"words " * 200, "text/html"),
+        (b"\x89PNG\0\0" + b"words " * 200, "text/html"),
+        (b"words " * 200, "image/jpeg"),
+    ],
+)
+def test_a_file_is_not_an_article(item, body, kind):
+    page, retry = copies.read(
+        lambda u: reader.read_page(u, lambda *_a, **_k: data.page(body, kind)), item
+    )
+    assert page.missing == reader.NO_PAGE and not retry
+
+
+def test_a_page_that_never_ends_is_given_up():
+    class Slow:
+        def read1(self, _n):
+            time.sleep(0.01)
+            return b"."
+
+    with pytest.raises(TimeoutError):
+        reader.body_of(Slow(), 1000, seconds=0.05)
 
 
 # --- Reddit ----------------------------------------------------------------------------------
@@ -185,6 +239,19 @@ def test_a_post_that_is_only_a_link_gives_the_page_it_links_to(db, item):
     found = seen(db, item)
     assert found["url"] == URL and found["discussion"] == item["url"]
     assert found["blocks"] and not found["notice"]
+
+
+def test_half_an_emoji_and_a_fenced_quote_do_no_harm(db, item):
+    client, _ = post(selftext=f"Hi \ud83d there.\n\n```\n> app@1 build\n```\n\nAfter. {WORDS}")
+    copies.fill(db, item, lambda _u: reader.read_post(client, "t3_a", reader.read_page), model())
+    kinds = [(b["type"], b["text"][:13]) for b in seen(db, item)["blocks"]]
+    assert kinds == [
+        ("paragraph", "Hi ? there."),
+        ("code", "> app@1 build"),
+        ("paragraph", "After. An inv"),
+    ]
+    odd = data.page(b"<p>" + WORDS.encode() + b"\\ud83d</p>", "text/html; charset=unicode_escape")
+    reader.read_page(URL, lambda *_a, **_k: odd).encode("utf-8")
 
 
 @pytest.mark.parametrize(
@@ -341,6 +408,33 @@ def test_a_copy_that_breaks_never_fails_the_edition(settings, db, monkeypatch):
     edition.run(db, s, mail=False, model=data.Model(ranker(ids)))
     assert db.one("SELECT status FROM edition_runs")["status"] == "success"
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE pick = 1")["n"] == 2
+
+
+def test_a_story_opened_before_its_pictures_came_is_not_finished(db, item, web):
+    page, _ = copies.read(reader.read_page, item)
+    copies.keep(db, item["id"], page, False, None)  # as the edition leaves it before the mail
+    assert copies.due(db, item["id"])
+    copies.fill(db, item, reader.read_page, model())
+    assert not copies.due(db, item["id"]) and web["asked"].count(URL) == 1
+    copies.keep(db, item["id"], page, False, None)  # a rebuild whose model gave nothing
+    assert seen(db, item)["summary"]
+
+
+def test_a_copy_that_cannot_be_made_stops_the_page_asking(made, monkeypatch):
+    c, db, _s = made
+    (item_id,) = data.items(db, data.source(db), data.entries(1))
+    path, crossed = f"/api/v1/items/{item_id}/article", {"sec-fetch-site": "cross-site"}
+    assert c.get(path, headers=crossed).json()["waiting"] is None  # another site starts nothing
+    assert db.one("SELECT COUNT(*) AS n FROM article_copies")["n"] == 0
+
+    def broken(*_a, **_k):
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(copies, "fill", broken)
+    assert c.get(path).json()["waiting"]
+    c.app.state.copier.wait()
+    got = c.get(path).json()
+    assert got["waiting"] is None and "reading it failed" in got["notice"]
 
 
 def test_opening_a_story_makes_its_copy(made, web, monkeypatch):

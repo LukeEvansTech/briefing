@@ -94,6 +94,10 @@ class Resp:
     def read(self, _n: int = -1) -> bytes:
         return self.body
 
+    def read1(self, n: int = -1) -> bytes:
+        part, self.body = self.body[:n], self.body[n:]
+        return part
+
     def __enter__(self):
         return self
 

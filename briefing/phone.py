@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import Body, Request, Response
-from fieldkit import api, images, pages
+from fieldkit import api, guard, images, pages
 from fieldkit.db import DB
 
 from . import copies, letter, view, votes
@@ -115,9 +115,9 @@ def mount(app: Any, db: DB, copier: copies.Copier) -> None:
         return images.response(request, bytes(row["image"]), max_age=86400)
 
     @app.get(f"{api.PREFIX}/items/{{item_id}}/article")
-    def _article(item_id: int) -> dict:
+    def _article(item_id: int, request: Request) -> dict:
         """The story to read. While ``waiting`` says something, ask again in a moment."""
-        found = copies.view(db, copier, item_id)
+        found = copies.view(db, copier if guard.opened_by_person(request) else None, item_id)
         if found is None:
             raise api.Problem(404, "This story is no longer here.")
         return {**found, "at": api.iso(found["at"])}

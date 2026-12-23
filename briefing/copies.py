@@ -37,7 +37,8 @@ SENTENCE_MAX, PART_MAX, POINTS_MAX = 300, 600, 5
 WIDE, TALL = 1200, 4000  # a stored picture's most pixels: a phone's width, and a long chart
 SMALL, THIN = 200, 60  # pixels; no side longer, or one shorter: an icon, a tracker, a portrait
 PLAIN = 0.02  # bytes a pixel; less than this is a gradient behind a heading, not a picture
-PIXELS_MAX = 40_000_000  # decoded in memory, so a hostile picture is refused by its header
+PIXELS_MAX = 25_000_000  # decoded in memory, so a hostile picture is refused by its header
+DECODING = threading.Lock()  # one picture in memory at a time
 
 ARTICLE = """TASK: summarise one article
 The article below is for a page whose reader wants to take it in at a glance. Give:
@@ -77,6 +78,8 @@ def _why(e: Exception) -> tuple[str, bool]:
         return "the site refused the request", code in (408, 425, 429)
     if said.startswith(("refused:", "not an http")):
         return "its address is not a public web page", False
+    if said == reader.NO_PAGE:
+        return said, False
     if said.startswith("Reddit"):
         return "Reddit did not give the post", True
     return "the site could not be reached", True
@@ -124,16 +127,18 @@ def prompt(item: Any, text: str, length: str) -> str:
 def keep(db: DB, item_id: int, page: Page, retry: bool, said: dict[str, Any] | None) -> None:
     """Store a copy, in place of any there was, but never a failure in place of an article. Its
     pictures still have their own addresses, which never leave this module, until ``pictures``
-    has fetched them."""
+    has fetched them. ``tried`` stays empty until ``fill`` has been over it, so a story opened
+    before then is not taken for finished."""
     blocks = [] if page.missing else list(page.blocks)
     with store.write(db) as c:
-        if (
-            page.missing
-            and c.execute(
-                "SELECT 1 FROM article_copies WHERE item_id = ? AND missing = ''", (item_id,)
-            ).fetchone()
-        ):
+        old = c.execute(
+            "SELECT chars, brief FROM article_copies WHERE item_id = ? AND missing = ''", (item_id,)
+        ).fetchone()
+        if old and page.missing:
             return
+        kept = json.dumps(said, ensure_ascii=False) if said else None
+        if old and kept is None and old["chars"] == len(page):  # the same article, read again
+            kept = old["brief"]
         c.execute("DELETE FROM article_copies WHERE item_id = ?", (item_id,))  # its pictures too
         c.execute(
             "INSERT INTO article_copies"
@@ -142,13 +147,13 @@ def keep(db: DB, item_id: int, page: Page, retry: bool, said: dict[str, Any] | N
             (
                 item_id,
                 runs.now(),
-                runs.now(),
+                "",
                 page.url,
                 page.missing,
                 int(retry),
                 len(page),
                 json.dumps(blocks, ensure_ascii=False),
-                json.dumps(said, ensure_ascii=False) if said else None,
+                kept,
             ),
         )
 
@@ -158,6 +163,7 @@ def _jpeg(raw: bytes) -> tuple[bytes, int, int] | None:
     nothing."""
     try:
         img: Any = Image.open(io.BytesIO(raw))
+        img.draft("RGB", (WIDE, WIDE))  # a JPEG far larger than needed is decoded smaller
         if max(img.size) < SMALL or min(img.size) < THIN:
             return None
         if img.size[0] * img.size[1] > PIXELS_MAX:
@@ -185,11 +191,16 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
     wanted = [b for b in blocks if b.get("url")]
     if not wanted or row is None:
         return
-    fetch = get or net.get_public
+
+    def download(url: str) -> bytes:
+        with net.open_public(url, timeout=15) as r:
+            return reader.body_of(r, feeds.PICTURE_MAX)
+
+    fetch = get or download
 
     def fetched(b: Block) -> bytes:
         try:
-            return bytes(fetch(b["url"], limit=feeds.PICTURE_MAX, timeout=15))
+            return bytes(fetch(b["url"]))
         except Exception:  # pylint: disable=broad-exception-caught
             return b""
 
@@ -197,7 +208,8 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
     with ThreadPoolExecutor(4) as pool:
         for b, raw in zip(wanted, pool.map(fetched, wanted)):
             del b["url"]
-            made = _jpeg(raw)
+            with DECODING:
+                made = _jpeg(raw)
             if made:
                 b["name"] = hashlib.sha256(made[0]).hexdigest()[:24]
                 b["width"], b["height"] = made[1:]
@@ -239,7 +251,7 @@ def due(db: DB, item_id: int) -> bool:
     row = _row(db, item_id)
     if row is None:
         return True
-    late = runs.parse(runs.now()) - runs.parse(row["tried"]) >= AGAIN
+    late = not row["tried"] or runs.parse(runs.now()) - runs.parse(row["tried"]) >= AGAIN
     return late and bool(row["retry"] or _unsaid(row) or _unfetched(row))
 
 
@@ -249,8 +261,7 @@ def fill(db: DB, item: Any, get: PageReader, model: Any) -> None:
     if row is None or row["retry"]:
         page, retry = read(get, item)
         keep(db, item["id"], page, retry, None)
-    else:
-        db.run("UPDATE article_copies SET tried = ? WHERE item_id = ?", runs.now(), item["id"])
+    db.run("UPDATE article_copies SET tried = ? WHERE item_id = ?", runs.now(), item["id"])
     row = _row(db, item["id"])
     if row is not None and _unsaid(row) and model is not None:
         text = reader.text_of(json.loads(row["blocks"]))[: reader.ARTICLE_MAX]
@@ -259,9 +270,11 @@ def fill(db: DB, item: Any, get: PageReader, model: Any) -> None:
         said = brief(answer)
         if said:
             db.run(
-                "UPDATE article_copies SET brief = ? WHERE item_id = ?",
+                "UPDATE article_copies SET brief = ?"
+                " WHERE item_id = ? AND brief IS NULL AND fetched = ?",
                 json.dumps(said, ensure_ascii=False),
                 item["id"],
+                row["fetched"],
             )
     pictures(db, item["id"])
 
@@ -305,6 +318,11 @@ class Copier:
                         store.add_spend(self.db, getattr(model.usage, "cost", 0.0))
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning("copy of %s not made: %s", item["id"], type(e).__name__)
+            if _row(self.db, item["id"]) is None:  # or the page would ask for it for ever
+                keep(self.db, item["id"], Page.of("", missing="reading it failed"), True, None)
+                self.db.run(
+                    "UPDATE article_copies SET tried = ? WHERE item_id = ?", runs.now(), item["id"]
+                )
         finally:
             with self._lock:
                 self._busy.pop(item["id"], None)
@@ -322,13 +340,14 @@ def picture_path(item_id: int, name: str = "") -> str:
     return f"{api.PREFIX}/items/{item_id}/{tail}"
 
 
-def view(db: DB, copier: Copier, item_id: int) -> dict | None:
+def view(db: DB, copier: Copier | None, item_id: int) -> dict | None:
     """A story and its article as the page and the phone show it, or None for no such story.
-    ``waiting`` says what is still being made, and is None once nothing is."""
+    ``waiting`` says what is still being made, and is None once nothing is. Without a ``copier``
+    nothing is started: another site made the browser ask."""
     item = db.one(ITEM, item_id)
     if item is None:
         return None
-    busy = copier.open(item)
+    busy = copier is not None and copier.open(item)
     row = _row(db, item_id)
     feed = letter.whole(item["text"], feeds.TEXT_MAX)[0]
     waiting = notice = None

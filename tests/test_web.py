@@ -615,7 +615,8 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
         "know": "Update to 4.2, then change the admin password.",
     }
     copies.keep(db, ids[0], page, False, said)
-    copies.pictures(db, ids[0], lambda *_a, **_k: data.picture())
+    db.run("UPDATE article_copies SET tried = fetched")  # nothing left to do
+    copies.pictures(db, ids[0], lambda _url: data.picture())
     article = c.get(f"/api/v1/items/{ids[0]}/article")
     unread = c.get(f"/api/v1/items/{ids[1]}/article")  # its page gave nothing
     today = c.get("/api/v1/today")
