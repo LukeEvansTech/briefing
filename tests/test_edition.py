@@ -595,16 +595,6 @@ def test_stories_past_the_cap_wait_for_the_next_edition(settings, db):
     assert db.one("SELECT COUNT(*) AS n FROM items WHERE day IS NULL")["n"] == 10
 
 
-def test_sorting_during_an_edition_is_paid_for_once(settings, db):
-    s = settings()
-    sid = data.source(db)
-    ids = data.items(db, sid, data.entries(2))
-    sorter = data.Model(json.dumps({"items": [{"id": i, "section": "ai"} for i in ids]}))
-    sorter.usage.cost = 1.5
-    edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "", sort_model=sorter)
-    assert db.get("model_spend", 0.0) == 1.5
-
-
 def test_a_tag_on_another_report_shows_the_stories_pick(settings, db):
     s = settings()
     ids = sorted_items(db, 3)
@@ -705,18 +695,6 @@ def test_a_day_whose_lead_was_deleted_leads_with_its_best_pick(settings, db):
     assert page["lead"]["id"] == more[0]
     shown = [i["id"] for _, _, members in page["sections"] for i in members]
     assert more[0] not in shown and more[1] in shown
-
-
-def test_a_failed_build_still_counts_what_the_writer_spent(settings, db):
-    s = settings()
-    sorted_items(db)
-    model = data.Model("")
-    model.usage.cost = 2.0
-    try:
-        edition.run(db, s, mail=False, model=model, read=lambda _u: "")
-    except RuntimeError:
-        pass
-    assert db.get("model_spend", 0.0) == 2.0
 
 
 def test_each_candidate_carries_its_own_source_score(db):
@@ -830,15 +808,6 @@ def test_scores_that_are_not_finite_numbers_are_dropped():
         ' {"id": 5, "score": 42}]}'
     )
     assert edition.scored(answer, {1, 2, 3, 4, 5}) == {5: (42.0, "")}
-
-
-def test_a_spend_that_is_not_a_finite_number_is_ignored(db):
-    from briefing.db import add_spend
-
-    add_spend(db, 1.0)
-    for bad in (float("nan"), float("inf"), -2.0):
-        add_spend(db, bad)
-    assert db.get("model_spend", 0.0) == 1.0
 
 
 def test_a_rebuilt_day_is_unsent_until_it_is_mailed_again(settings, db):

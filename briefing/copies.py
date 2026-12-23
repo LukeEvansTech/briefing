@@ -311,11 +311,7 @@ class Copier:
         try:
             with self._room:
                 model = models.writer(self.s) if self.s.llm_on else None
-                try:
-                    fill(self.db, item, reader.reader(self.s), model)
-                finally:
-                    if model is not None:
-                        store.add_spend(self.db, getattr(model.usage, "cost", 0.0))
+                fill(self.db, item, reader.reader(self.s), model)
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning("copy of %s not made: %s", item["id"], type(e).__name__)
             if _row(self.db, item["id"]) is None:  # or the page would ask for it for ever

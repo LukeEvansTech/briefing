@@ -90,5 +90,6 @@ To look at the pages with invented data and no network:
 
 Metrics at `/metrics`: `briefing_last_fetch_success_timestamp_seconds`,
 `briefing_last_edition_success_timestamp_seconds`, `briefing_sources_failing`,
-`briefing_items_total`, `briefing_model_spend_usd_total`. `/api/v1/status` and `/api/v1/runs`
-describe the fetches.
+`briefing_items_total`, and the `fieldkit_*` ones every app shares, what each model has cost
+(`fieldkit_model_spend_usd_total`) among them. `/api/v1/status` and `/api/v1/runs` describe the
+fetches.

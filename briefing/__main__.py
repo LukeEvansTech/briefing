@@ -4,11 +4,10 @@ push-test``."""
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
 from pathlib import Path
 
-from fieldkit import push
+from fieldkit import logs, push
 
 from . import config, edition, fetch, letter, sources
 from .db import EDITION, EDITION_LOCK, open_db
@@ -37,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
     sd.add_argument("--replace", action="store_true", help="overwrite profile, kit and customer")
     sd.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logs.setup()
     s = config.load()
 
     if args.cmd == "serve":
@@ -45,7 +44,8 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
 
         from .web import create_app  # pylint: disable=import-outside-toplevel
 
-        uvicorn.run(create_app(s, start_scheduler=True), host=args.host, port=args.port)
+        app = create_app(s, start_scheduler=True)
+        uvicorn.run(app, host=args.host, port=args.port, log_config=None)
         return 0
     db = open_db(s.common.db_path)
     if args.cmd == "fetch":

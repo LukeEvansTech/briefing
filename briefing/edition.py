@@ -491,14 +491,11 @@ def run(
                 anchor = runs.now()
                 model = model or models.writer(s)
                 read = read or reader.reader(s)
-                try:
-                    left = _sort(db, s, run_id, anchor, sort_model)
-                    said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
-                    if said == "built":
-                        said = _mail(db, s, run_id, day, mail)
-                        _finish_copies(db, run_id, day, model, read)  # never holds up the mail
-                finally:  # what the writer spent counts whether or not the build worked
-                    store.add_spend(db, getattr(model.usage, "cost", 0.0))
+                left = _sort(db, s, run_id, anchor, sort_model)
+                said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
+                if said == "built":
+                    said = _mail(db, s, run_id, day, mail)
+                    _finish_copies(db, run_id, day, model, read)  # never holds up the mail
             # a day built but not delivered is a failed run; the mail's reason is an error's name
             unsent = said.removeprefix("failed: ") if said.startswith("failed") else ""
             error = f"the mail was not sent ({unsent})" if unsent else None
