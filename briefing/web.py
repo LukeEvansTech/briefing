@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from fieldkit import (
     api,
+    archive,
     bookmarks,
     design,
     guard,
@@ -29,7 +30,7 @@ from fieldkit import (
 )
 from fieldkit.db import DB
 
-from . import archive, copies
+from . import copies
 from . import db as store
 from . import edition, fetch, letter, phone, sources, view, votes
 from .config import SECTIONS, Settings
@@ -432,8 +433,10 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     pages.mail_action(app, tpl, db=db, path=letter.VOTE, act=mail_vote, undo=mail_undo)
 
     def also(c: sqlite3.Connection, key: str, saved: bool) -> None:
-        if s.archive_token or not saved:
-            archive.queue(c, key, saved)
+        if not saved:
+            archive.drop(c, key)
+        elif s.archive_token:
+            archive.queue(c, key)
 
     # "saved edition" is a mail kept as it was sent, so these are always "saved articles"
     bookmarks.page(
@@ -532,7 +535,7 @@ def start_jobs(db: DB, s: Settings, copier: copies.Copier) -> None:
 
     def saved_pass() -> None:
         copier.open_saved()
-        archive.run(db, s.archive_token)
+        archive.run(db, s.archive_token, APP, lambda key: copies.page(db, key))
 
     scheduler.start("*/5 * * * *", tz, saved_pass, "saved articles")
 

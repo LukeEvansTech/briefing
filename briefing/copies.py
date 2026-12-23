@@ -241,6 +241,17 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
             )
 
 
+def page(db: DB, item_id: str) -> tuple[str, str] | None:
+    """The address and title of a saved article for the archive. None until its copy is made,
+    which says what article a Reddit post links to."""
+    row = db.one(
+        "SELECT coalesce(nullif(a.url, ''), i.url) AS url, i.title FROM items i"
+        " JOIN article_copies a ON a.item_id = i.id WHERE i.id = ?",
+        item_id,
+    )
+    return (row["url"], row["title"]) if row else None
+
+
 def _unsaid(row: Any) -> bool:
     """Whether the copy should have a summary and has none."""
     return not row["missing"] and not row["brief"] and row["chars"] >= ARTICLE_MIN

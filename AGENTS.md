@@ -11,8 +11,8 @@ file holds what the code does not say.
   then the pictures of the day's articles. Article copies: `reader.py` turns a page or a Reddit
   post into blocks, `copies.py` stores them with their pictures and summary and makes the copy of
   any other story when it is first opened. Saved articles: `fieldkit.bookmarks` owns the flag and
-  its page, `copies.expire` deletes old copies that are not saved, and `archive.py` sends the
-  saved to raindrop.io from a queue the save fills. Votes and what they teach: `votes.py`. Sources and
+  its page, `copies.expire` deletes old copies that are not saved, and `fieldkit.archive` sends
+  the saved to raindrop.io from a queue the save fills. Votes and what they teach: `votes.py`. Sources and
   the seed file: `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`;
   the phone app's JSON (today's edition, an article, the vote and what to keep offline, under
   `/api/v1`): `phone.py`.
