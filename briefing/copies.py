@@ -4,8 +4,9 @@
 The edition makes a copy of every story it shows; any other story's is made when it is first
 opened. A copy is made in steps that can each be done again: the page is read, the model writes
 the summary, the pictures are fetched. A step that fails leaves a copy that says so, and is
-tried again when the story is opened an hour or more later. A copy is deleted after ``DAYS``
-unless its story is saved, and a saved article is never read again.
+tried again when the story is opened later: after an hour, then after twice as long each time,
+since a phone opens them all to keep them. A copy is deleted after ``DAYS`` unless its story is
+saved, and a saved article is never read again.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from .reader import ARTICLE_MIN, Block
 
 log = logging.getLogger(__name__)
 PageReader = Callable[[str], str]
-AGAIN = dt.timedelta(hours=1)
+AGAIN = dt.timedelta(hours=1)  # the first wait before a step that failed is tried again
 DAYS = 14  # how long a copy is kept
 ANSWER = 4000  # the model's output budget
 SENTENCE_MAX, PART_MAX, POINTS_MAX = 300, 600, 5
@@ -128,14 +129,19 @@ def prompt(item: Any, text: str, length: str) -> str:
 
 def keep(db: DB, item_id: int, page: Page, retry: bool, said: dict[str, Any] | None) -> None:
     """Store a copy, in place of any there was, but never a failure in place of an article, nor
-    anything in place of a saved one, which stays as it was when it was saved. Its pictures still have their own addresses, which never leave this module, until ``pictures``
-    has fetched them. ``tried`` stays empty until ``fill`` has been over it, so a story opened
-    before then is not taken for finished."""
+    anything in place of a saved one, which stays as it was when it was saved. Its pictures still
+    have their own addresses, which never leave this module, until ``pictures`` has fetched them.
+    ``tried`` stays empty until ``fill`` has been over it, so a story opened before then is not
+    taken for finished."""
     blocks = [] if page.missing else list(page.blocks)
     with store.write(db) as c:
         old = c.execute(
-            "SELECT chars, brief FROM article_copies WHERE item_id = ? AND missing = ''", (item_id,)
+            "SELECT fetched, missing, chars, brief FROM article_copies WHERE item_id = ?",
+            (item_id,),
         ).fetchone()
+        fetched = old["fetched"] if old and old["missing"] and page.missing else runs.now()
+        if old and old["missing"]:  # a failure: anything may take its place
+            old = None
         if old and (page.missing or bookmarks.saved(c, [item_id])):
             return
         kept = json.dumps(said, ensure_ascii=False) if said else None
@@ -148,7 +154,7 @@ def keep(db: DB, item_id: int, page: Page, retry: bool, said: dict[str, Any] | N
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 item_id,
-                runs.now(),
+                fetched,  # still not read: as old as the first try, or it would never be old
                 "",
                 page.url,
                 page.missing,
@@ -253,17 +259,27 @@ def due(db: DB, item_id: int) -> bool:
     row = _row(db, item_id)
     if row is None:
         return True
-    late = not row["tried"] or runs.parse(runs.now()) - runs.parse(row["tried"]) >= AGAIN
+    late = True
+    if row["tried"]:
+        made, tried = runs.parse(row["fetched"]), runs.parse(row["tried"])
+        late = runs.parse(runs.now()) - tried >= max(AGAIN, tried - made)
     return late and bool(row["retry"] or _unsaid(row) or _unfetched(row))
 
 
 def fill(db: DB, item: Any, get: PageReader, model: Any) -> None:
-    """Make a story's copy, or only what an earlier try left out."""
+    """Make a story's copy, or only what an earlier try left out. ``tried`` is written last: until
+    then the copy is not whole, and whoever opens the story is told to wait."""
+    try:
+        _fill(db, item, get, model)
+    finally:
+        db.run("UPDATE article_copies SET tried = ? WHERE item_id = ?", runs.now(), item["id"])
+
+
+def _fill(db: DB, item: Any, get: PageReader, model: Any) -> None:
     row = _row(db, item["id"])
     if row is None or row["retry"]:
         page, retry = read(get, item)
         keep(db, item["id"], page, retry, None)
-    db.run("UPDATE article_copies SET tried = ? WHERE item_id = ?", runs.now(), item["id"])
     row = _row(db, item["id"])
     if row is not None and _unsaid(row) and model is not None:
         text = reader.text_of(json.loads(row["blocks"]))[: reader.ARTICLE_MAX]
@@ -298,15 +314,17 @@ def kept(db: DB, saved: bool) -> list[dict[str, Any]]:
     """What a phone keeps for reading with no signal: the ID of every saved article, or of every
     other copy here, and a version that changes when what it would read does."""
     rows = db.all(
-        "SELECT i.id, a.fetched || ' ' || length(a.blocks) || ' ' || (a.brief IS NOT NULL) AS v"
+        "SELECT "
+        + ("CAST(b.key AS INTEGER)" if saved else "a.item_id")
+        + " AS id, a.fetched || ' ' || length(a.blocks) || ' ' || (a.brief IS NOT NULL) AS v"
         + (
-            " FROM fk_bookmarks b JOIN items i ON i.id = CAST(b.key AS INTEGER)"
-            " LEFT JOIN article_copies a ON a.item_id = i.id WHERE b.saved = 1"
+            " FROM fk_bookmarks b LEFT JOIN article_copies a ON a.item_id = CAST(b.key AS INTEGER)"
+            " WHERE b.saved = 1"
             if saved
-            else " FROM article_copies a JOIN items i ON i.id = a.item_id WHERE CAST(i.id AS TEXT)"
+            else " FROM article_copies a WHERE CAST(a.item_id AS TEXT)"
             " NOT IN (SELECT key FROM fk_bookmarks WHERE saved = 1)"
         )
-        + " ORDER BY i.id DESC"
+        + " ORDER BY 1 DESC"
     )
     return [{"id": r["id"], "version": r["v"] or ""} for r in rows]
 

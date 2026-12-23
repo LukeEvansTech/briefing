@@ -703,6 +703,8 @@ def test_what_to_keep_offline_follows_the_editions_the_copies_and_the_saved(made
     db.run("DELETE FROM article_copies WHERE item_id = ?", ids[2])
     (voted,), now, saved = recent()
     assert voted["version"] != edition_["version"]
+    db.run("UPDATE days SET mail_state = 'sent'")  # the line under the edition says so
+    assert recent()[0][0]["version"] != voted["version"]
     assert set(now) == {ids[0]} and now[ids[0]] != articles[ids[0]]
     assert saved == {ids[1]: articles[ids[1]]}
     db.run("DELETE FROM article_copies")  # saved, and its copy is still to be made again
