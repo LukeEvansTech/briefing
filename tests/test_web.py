@@ -7,7 +7,7 @@ from dataclasses import replace
 from html import unescape
 from pathlib import Path
 
-from briefing import edition, letter, sources, view, votes
+from briefing import copies, edition, letter, reader, sources, view, votes
 from briefing.db import EDITION, FETCH
 from fieldkit import verdict
 
@@ -608,6 +608,16 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
     db.run("UPDATE items SET kit = 'Widgetd 4' WHERE id = ?", ids[0])
     db.run("INSERT INTO days (day, built_at) VALUES ('2999-01-01', '2999-01-01T06:00:00Z')")
     db.run("UPDATE items SET day = '2999-01-01'")  # a fixed day, whenever the test runs
+    page = reader.page(data.ARTICLE, "https://news.example/story/0")
+    said = {
+        "points": ["The release closes a sign-in flaw.", "Versions 4.0 and 4.1 are affected."],
+        "matters": "Anyone on the same network could sign in without a password.",
+        "know": "Update to 4.2, then change the admin password.",
+    }
+    copies.keep(db, ids[0], page, False, said)
+    copies.pictures(db, ids[0], lambda *_a, **_k: data.picture())
+    article = c.get(f"/api/v1/items/{ids[0]}/article")
+    unread = c.get(f"/api/v1/items/{ids[1]}/article")  # its page gave nothing
     today = c.get("/api/v1/today")
     lead = today.json()["groups"][0]["items"][0]
     voted = c.put(
@@ -633,10 +643,18 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
     email = c.get("/api/v1/editions/1")
     db.run("DELETE FROM items")
     removed = c.get("/api/v1/editions/1")
-    for name, got in (("today", today), ("voted", voted), ("email", email), ("removed", removed)):
+    for name, got in (
+        ("today", today),
+        ("article", article),
+        ("unread", unread),
+        ("voted", voted),
+        ("email", email),
+        ("removed", removed),
+    ):
         assert got.status_code == 200, name
         text = json.dumps(got.json(), indent=2) + "\n"
         text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "2026-01-02T08:00:00Z", text)
+        text = re.sub(r"pictures/[0-9a-f]{24}", "pictures/example", text)  # named by its bytes
         path = FIXTURES / f"{name}.json"
         if os.environ.get("FIXTURES") == "write":
             path.write_text(text, encoding="utf-8")
@@ -687,7 +705,9 @@ def test_a_reddit_address_opens_in_the_chosen_client(made):
     def mailed():
         return letter.render(s, letter.content(db, day), db=db)
 
-    assert f'href="{there}"' in c.get("/").text and there in mailed()[1]  # Default: as stored
+    story = f"/items/{ids[0]}"  # the page with the button that opens the original
+    assert f'href="{story}"' in c.get("/").text
+    assert f'href="{there}"' in c.get(story).text and there in mailed()[1]  # Default: as stored
     assert 'href="/open/reddit"' in c.get("/profile").text
     kept = c.post(
         "/open/reddit", data={"client": "narwhal"}, headers=ORIGIN, follow_redirects=False
@@ -696,7 +716,7 @@ def test_a_reddit_address_opens_in_the_chosen_client(made):
     by_app = (
         "/open/reddit?u=https%3A%2F%2Fwww.reddit.com%2Fr%2Fexample%2Fcomments%2Fabc%2Fa_post%2F"
     )
-    page = c.get("/").text
+    page = c.get(story).text
     assert by_app in page and f'href="{there}"' not in page
     assert page.count("/open/reddit?u=") == 1  # no other story's address changes
     _subject, html, text = mailed()

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 import time
+import urllib.parse
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from fieldkit import net
@@ -89,6 +91,15 @@ class Reddit:
         )
         return listing(out)
 
+    def post(self, name: str) -> Post:
+        """One post by its full name (``t3_...``), whole."""
+        out = self._call(
+            "GET", f"{API}/api/info", params={"id": name, "raw_json": 1}, bearer=self.token()
+        )
+        for d in _posts(out):
+            return Post.of(d)
+        raise FeedError("Reddit: the post is gone")
+
 
 WIDE = 640  # the width the mail shows a picture at
 
@@ -123,18 +134,67 @@ def picture(d: dict) -> str:
     return wide[0] if wide else (usable[-1][1] if usable else "")
 
 
-def listing(out: Any) -> list[Entry]:
-    """A listing's posts. Anything that is not a listing raises: an error body is not an empty
-    subreddit."""
+GONE = ("[removed]", "[deleted]")
+
+
+@dataclass
+class Post:
+    text: str  # its Markdown, '' when it has none
+    link: str  # the page outside Reddit it links to, or ''
+    pictures: tuple[str, ...]  # every picture of its gallery, or its one
+
+    @classmethod
+    def of(cls, d: dict) -> Post:
+        parents = d.get("crosspost_parent_list")
+        parent = parents[0] if isinstance(parents, list) and parents else None
+        if isinstance(parent, dict) and not d.get("selftext"):
+            d = parent  # a crosspost carries the post it repeats
+        text = d.get("selftext")
+        text = text.strip() if isinstance(text, str) and text.strip() not in GONE else ""
+        link = web_link(d.get("url")) if not d.get("is_self") else ""
+        host = urllib.parse.urlsplit(link).hostname or ""
+        if f".{host}".endswith((".reddit.com", ".redd.it")):
+            link = ""
+        gallery = _gallery(d)
+        one = picture(d) if not gallery and not (link and not text) else ""
+        return cls(text, link, tuple(gallery or ([one] if one else [])))
+
+
+def _gallery(d: dict) -> list[str]:
+    """The https addresses of a gallery's pictures, in the author's order."""
+    media, data = d.get("media_metadata"), d.get("gallery_data")
+    order = data.get("items") if isinstance(data, dict) else None
+    out: list[str] = []
+    if not isinstance(order, list) or not isinstance(media, dict):
+        return out
+    for item in order:
+        key = item.get("media_id") if isinstance(item, dict) else None
+        m = media.get(key) if isinstance(key, str) else None
+        s = m.get("s") if isinstance(m, dict) else None
+        url = web_link(s.get("u")) if isinstance(s, dict) else ""
+        if url.startswith("https://") and len(url) <= IMAGE_MAX:
+            out.append(url)
+    return out
+
+
+def _posts(out: Any) -> list[dict]:
+    """The posts of a listing. Anything that is not a listing raises: an error body is not an
+    empty subreddit."""
     data = out.get("data") if isinstance(out, dict) else None
     children = data.get("children") if isinstance(data, dict) else None
     if not isinstance(children, list):
         raise FeedError("Reddit: not a listing")
+    return [
+        c["data"]
+        for c in children
+        if isinstance(c, dict) and c.get("kind") == "t3" and isinstance(c.get("data"), dict)
+    ]
+
+
+def listing(out: Any) -> list[Entry]:
+    """A listing's posts, as entries."""
     entries = []
-    for c in children:
-        d = c.get("data") if isinstance(c, dict) else None
-        if not isinstance(d, dict) or c.get("kind") != "t3":
-            continue
+    for d in _posts(out):
         link = d.get("permalink")
         if not isinstance(link, str) or not link.startswith("/r/"):
             continue

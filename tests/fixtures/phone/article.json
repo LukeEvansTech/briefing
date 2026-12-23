@@ -1,0 +1,80 @@
+{
+  "id": 1,
+  "title": "Story number 0",
+  "source": "Example News",
+  "at": "2026-01-02T08:00:00Z",
+  "url": "https://news.example/story/0",
+  "discussion": null,
+  "waiting": null,
+  "notice": null,
+  "summary": {
+    "points": [
+      "The release closes a sign-in flaw.",
+      "Versions 4.0 and 4.1 are affected."
+    ],
+    "matters": "Anyone on the same network could sign in without a password.",
+    "know": "Update to 4.2, then change the admin password."
+  },
+  "blocks": [
+    {
+      "type": "image",
+      "picture": "/api/v1/items/1/pictures/example",
+      "alt": "A rack of invented routers",
+      "caption": "The routers the flaw reaches.",
+      "width": 640,
+      "height": 360
+    },
+    {
+      "type": "paragraph",
+      "text": "Widgetd 4.2 was released on Tuesday and closes a flaw that let anyone on the same network sign in without a password. The project says every version since 4.0 is affected & that it knows of attacks already under way."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "What to do"
+    },
+    {
+      "type": "list",
+      "ordered": true,
+      "items": [
+        "Update to 4.2.",
+        "Restart the service.",
+        "Change the admin password."
+      ]
+    },
+    {
+      "type": "code",
+      "text": "sudo widgetd update\nsudo widgetd restart"
+    },
+    {
+      "type": "quote",
+      "text": "We should have found this sooner.\n\nWe are sorry."
+    },
+    {
+      "type": "heading",
+      "level": 3,
+      "text": "Affected versions"
+    },
+    {
+      "type": "table",
+      "header": [
+        "Version",
+        "Fixed in"
+      ],
+      "rows": [
+        [
+          "4.0",
+          "4.2"
+        ],
+        [
+          "4.1",
+          "4.2"
+        ]
+      ]
+    },
+    {
+      "type": "paragraph",
+      "text": "Version 3 is not affected, but its support ends in March and the project asks everyone who still runs it to move before then. A tool that moves the settings across comes with 4.2."
+    }
+  ]
+}

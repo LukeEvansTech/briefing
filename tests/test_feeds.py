@@ -213,14 +213,6 @@ def test_one_read_stores_at_most_sixty_newest_first(settings, db):
     assert "newest 60" in db.one("SELECT capped FROM sources WHERE id = ?", sid)["capped"]
 
 
-def test_article_text_prefers_the_article():
-    page = (
-        b"<html><nav><p>Menu</p></nav><p>Outside</p><article><h1>Head</h1><p>One.</p>"
-        b"<script>x()</script><p>Two.</p></article></html>"
-    )
-    assert feeds.article_text(page) == "Head\n\nOne.\n\nTwo."
-
-
 def test_feed_size_cap():
     big = b"x" * (feeds.FEED_MAX + 1)
     with pytest.raises(FeedError, match="size limit"):
@@ -349,10 +341,3 @@ def test_atom_xhtml_blocks_keep_apart():
 </content></entry></feed>"""
     (e,) = feeds.parse(atom, "https://a.example/feed")
     assert e.text == "Alpha Beta boldly One Two"
-
-
-def test_article_paragraphs_with_implied_ends():
-    page = b"<html><body><nav><p>Menu</nav><article><p>First<p>Second <b>bold</b></article></body></html>"
-    assert feeds.article_text(page) == "First\n\nSecond bold"
-    assert feeds.article_text(b"<p>Only one, never closed") == "Only one, never closed"
-    assert feeds.article_text(b"<div><p>Inside</div><p>After</p>") == "Inside\n\nAfter"

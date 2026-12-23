@@ -13,19 +13,21 @@ import itertools
 import json
 import logging
 import math
-import re
 import time
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 from fieldkit import mail, notify, runs, scheduler
 from fieldkit.db import DB
 from fieldkit.mail import Outcome, outcome
 
+from . import copies
 from . import db as store
-from . import feeds, fetch, letter, models, sort
+from . import feeds, fetch, letter, models, reader, sort
 from .config import FLOOR, FLOOR_BAR, SECTIONS, Settings
+from .copies import PageReader, Told
 from .db import EDITION, EDITION_LOCK
+from .models import sentence
 
 log = logging.getLogger(__name__)
 WINDOW_H = 36  # an edition looks back at most this far
@@ -37,8 +39,6 @@ SAME_ANSWER = 6000
 SUMMARY_ANSWER = 4000
 WHY_MAX = 240
 SUMMARY_MAX = 1500
-ARTICLE_MIN = 400  # characters; less than this is a blocked or paywalled page
-URLISH = re.compile(r"https?://|www\.|[<>]", re.I)
 
 RANK = """TASK: rank news stories
 You choose the stories for one reader's daily briefing. Below, between <data> and </data>, as
@@ -126,14 +126,6 @@ def valid_day(text: str) -> str:
 
 def today(tz: str, at: dt.datetime | None = None) -> str:
     return (at or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo(tz)).date().isoformat()
-
-
-def sentence(value: Any, cap: int) -> str:
-    """A model's sentence, kept only as short plain text: no links, no markup."""
-    if not isinstance(value, str):
-        return ""
-    text = feeds.squash(value)
-    return "" if URLISH.search(text) else text[:cap]
 
 
 def window(anchor: str) -> tuple[str, str]:
@@ -389,9 +381,6 @@ def choose(
     return [i for i in order if i in taken]
 
 
-PageReader = Callable[[str], str]
-
-
 FALLBACK = "feed fallback"  # summary_from when the model gave no summary: the feed's own text
 FALLBACK_MAX = 400
 
@@ -421,33 +410,27 @@ def tagged(rows: list[dict], merged: dict[str, str], picks: list[int]) -> list[d
 
 def summarise(
     db: DB, model: Any, item: dict, lead: bool, read: PageReader, photo: bool = True
-) -> tuple[str, str, bytes]:
+) -> tuple[str, str, bytes, Told]:
     """(summary, where its text came from: ``article``, ``feed`` or ``FALLBACK``, the page's
-    picture as a small JPEG or b'', never fetched without ``photo``). A summary the model fails twice is the feed's own text,
-    trimmed (nothing when that says nothing), so one failure never stops the edition or its
-    mail."""
-    try:
-        text = read(item["url"]) if not item["url"].startswith("https://www.reddit.com/") else ""
-    except Exception as e:  # pylint: disable=broad-exception-caught
-        log.info("article %s not read: %s", item["id"], type(e).__name__)
-        text = ""
+    picture as a small JPEG or b'', never fetched without ``photo``, and what the article's copy
+    is made of). One answer holds the summary and the article page's own. A summary the model
+    fails twice is the feed's own text, trimmed (nothing when that says nothing), so one failure
+    never stops the edition or its mail."""
+    page, retry = copies.read(read, item)
     try:  # stored wide enough for the mail's column on a 2x screen; never enlarged
-        raw = getattr(text, "image", b"") if photo else b""
+        raw = page.image if photo else b""
         if photo and not raw and item.get("picture"):  # a Reddit post names its own picture
             raw = feeds.picture([item["picture"]])
         image = mail.thumb(raw, letter.WIDE) or b""
     except Exception:  # pylint: disable=broad-exception-caught
         image = b""  # a picture is optional: one that will not decode never stops the edition
-    source = "article" if len(text) >= ARTICLE_MIN else "feed"
-    if source == "feed":
-        text = item["text"]
+    source = "article" if copies.whole(page) else "feed"
     length = "three sentences" if lead else "one sentence of at most 30 words"
-    data = {
-        "title": item["title"],
-        "source": item["source_title"],
-        "text": text,
-    }
-    prompt = SUMMARY.format(length=length, data=models.data_block(data))
+    if source == "article":
+        prompt = copies.prompt(item, page, length)
+    else:
+        data = {"title": item["title"], "source": item["source_title"], "text": item["text"]}
+        prompt = SUMMARY.format(length=length, data=models.data_block(data))
     for _ in range(2):  # a failed answer is never cached, so the second ask is a fresh one
         answer = models.ask(
             db,
@@ -459,8 +442,9 @@ def summarise(
         said = sentence(answer.get("summary") if isinstance(answer, dict) else None, SUMMARY_MAX)
         said = letter.says(said)  # a bare path is no summary
         if said:
-            return said, source, image
-    return trimmed(item["text"]), FALLBACK, image
+            brief = copies.brief(answer) if source == "article" else None
+            return said, source, image, Told(page, retry, brief)
+    return trimmed(item["text"]), FALLBACK, image, Told(page, retry)
 
 
 def run(
@@ -471,7 +455,7 @@ def run(
     rebuild: bool = False,
     mail: bool = True,
     model: Any = None,
-    read: PageReader = feeds.read_page,
+    read: PageReader | None = None,
     sort_model: Any = None,
 ) -> tuple[int, str]:
     """Build one edition; (its id in the ledger or 0 when another edition holds the lock, what
@@ -506,11 +490,13 @@ def run(
                 # always now, a rebuild too: it takes the day's own items wherever they were fetched
                 anchor = runs.now()
                 model = model or models.writer(s)
+                read = read or reader.reader(s)
                 try:
                     left = _sort(db, s, run_id, anchor, sort_model)
                     said = _build(db, s, run_id, day, anchor, rebuild, model, read, left)
                     if said == "built":
                         said = _mail(db, s, run_id, day, mail)
+                        _finish_copies(db, run_id, day, model, read)  # never holds up the mail
                 finally:  # what the writer spent counts whether or not the build worked
                     store.add_spend(db, getattr(model.usage, "cost", 0.0))
             # a day built but not delivered is a failed run; the mail's reason is an error's name
@@ -610,7 +596,7 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     picks: list[int] = []
     ranks: dict[int, tuple[float, str]] = {}
     merged: dict[str, str] = {}
-    summaries: dict[int, tuple[str | None, str, bytes]] = {}
+    summaries: dict[int, tuple[str, str, bytes, Told]] = {}
     if reps:
         began = time.monotonic()
         scores = rank(db, model, reps, every=rebuild)
@@ -651,11 +637,11 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
             summaries[item_id] = summarise(db, model, by_id[item_id], n == 0, read)
         for r in tagged(rows, merged, picks):  # shown in the mail too, so summarised too
             summaries[r["id"]] = summarise(db, model, r, False, read, photo=False)
-        read_n = sum(1 for _, f, _ in summaries.values() if f == "article")
+        read_n = sum(1 for _, f, *_ in summaries.values() if f == "article")
         took = time.monotonic() - began
         # a page not read (paywall, block) is routine, so no partial flag: the run would read
         # partial; a summary the model failed is a fault, so its error text makes the run partial
-        failed_n = sum(1 for _, f, _ in summaries.values() if f == FALLBACK)
+        failed_n = sum(1 for _, f, *_ in summaries.values() if f == FALLBACK)
         error = f"{failed_n} summaries from feed text: the model gave none" if failed_n else None
         EDITION.source(db, run_id, "articles", read_n, error, took)
     stories = {merged.get(k, k) for k in (r["story"] or f"#{r['id']}" for r in reps)}
@@ -664,7 +650,31 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     except _Gone:
         EDITION.source(db, run_id, "saved", None, "every pick was deleted meanwhile")
         raise RuntimeError("no pick left") from None
+    for item_id, (*_, told) in summaries.items():
+        try:
+            copies.keep(db, item_id, *told)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.warning("copy of %s not kept: %s", item_id, type(e).__name__)
     return "built"
+
+
+def _finish_copies(db: DB, run_id: int, day: str, model: Any, read: PageReader) -> None:
+    """The pictures of the day's articles, and any summary the first answer left out. A copy that
+    fails is made again when its story is opened, and never fails the edition."""
+    began = time.monotonic()
+    rows = db.all(
+        "SELECT i.*, s.title AS source_title FROM article_copies a JOIN items i ON i.id = a.item_id"
+        " JOIN sources s ON s.id = i.source_id WHERE i.day = ? AND a.retry = 0",
+        day,
+    )
+    done = 0
+    for r in rows:
+        try:
+            copies.fill(db, dict(r), read, model)
+            done += 1
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.warning("copy of %s not finished: %s", r["id"], type(e).__name__)
+    EDITION.source(db, run_id, "copies", done, None, time.monotonic() - began)
 
 
 class _Gone(Exception):
@@ -679,7 +689,7 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     rows: list[dict],
     picks: list[int],
     ranks: dict[int, tuple[float, str]],
-    summaries: dict[int, tuple[str | None, str, bytes]],
+    summaries: dict[int, tuple[str, str, bytes, Told]],
     merged: dict[str, str],
     stories: int,
     left: int,
@@ -721,7 +731,7 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             (day,),
         )
         for n, item_id in enumerate(picks):
-            text, source, image = summaries[item_id]
+            text, source, image, _ = summaries[item_id]
             c.execute(
                 "UPDATE items SET pick = 1, lead = ?, summary = ?, summary_from = ?, image = ?"
                 " WHERE id = ?",
@@ -729,7 +739,7 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
         c.executemany(  # a customer or kit story that is no pick: its words, and no picture
             "UPDATE items SET summary = ?, summary_from = ? WHERE id = ?",
-            [(t, f, i) for i, (t, f, _) in summaries.items() if i not in picks],
+            [(t, f, i) for i, (t, f, *_) in summaries.items() if i not in picks],
         )
         c.execute(
             "INSERT INTO days (day, built_at, counts, mail_state) VALUES (?, ?, ?, '')"

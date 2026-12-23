@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from fieldkit import api, design, guard, mail, metrics, pages, reddit, runs, scheduler, verdict
 from fieldkit.db import DB
 
+from . import copies
 from . import db as store
 from . import edition, fetch, letter, phone, sources, view, votes
 from .config import SECTIONS, Settings
@@ -102,6 +103,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     guard.warn_if_open(hosts, setting="BRIEFING_ALLOWED_HOSTS")
     # Closed by default: with no host configured only this machine's own names are served.
     app.add_middleware(guard.HostGuard, hosts=hosts or frozenset())
+    copier = app.state.copier = copies.Copier(db, s)
     tpl = Jinja2Templates(directory=HERE / "templates")
     pages.register(tpl.env, IDENTITY, TABS, tz=tz)
     tpl.env.globals["sections"] = SECTIONS
@@ -188,6 +190,13 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     def search(request: Request, q: str = ""):
         found = view.search(db, q, page_number(request))
         return page(request, "search.html", "today", q=q, **found)
+
+    @app.get("/items/{item_id}", response_class=HTMLResponse)
+    def article(request: Request, item_id: int):
+        found = copies.view(db, copier, item_id)
+        if found is None:
+            raise pages.not_found("This story is no longer here.", "Open Today", "/")
+        return page(request, "article.html", "today", a=found)
 
     @app.post("/items/{item_id}/vote")
     def vote(
@@ -465,7 +474,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         doing="Fetching",
         plural="fetches",
     )
-    phone.mount(app, db)
+    phone.mount(app, db, copier)
     pages.errors(app, tpl, version=s.common.version)
 
     if start_scheduler and s.scheduler:

@@ -7,15 +7,18 @@ file holds what the code does not say.
   RDF and JSON Feed; `reddit.py` for Reddit, once a day before the edition: `fetch.sources`),
   stores new items (`db.py`) and sorts them with the sort model (`sort.py`). `edition.py`
   `run()` builds the day: candidates, story collapse, ranking with the write model, picks,
-  summaries of what the mail shows, then the mail (`letter.py`, template `templates/mail.html`). Votes and what
-  they teach: `votes.py`. Sources and the seed file: `sources.py`. What the pages read:
-  `view.py`; routes: `web.py` and `templates/`; the phone app's JSON (today's edition and the
-  vote, under `/api/v1`): `phone.py`. Both model prompts and the development model are in
-  `models.py`. The scheduler, run ledgers, guard, page macros, Runs page, mail frame and metrics
+  summaries of what the mail shows, then the mail (`letter.py`, template `templates/mail.html`),
+  then the pictures of the day's articles. Article copies: `reader.py` turns a page or a Reddit
+  post into blocks, `copies.py` stores them with their pictures and summary and makes the copy of
+  any other story when it is first opened. Votes and what they teach: `votes.py`. Sources and
+  the seed file: `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`;
+  the phone app's JSON (today's edition, an article and the vote, under `/api/v1`): `phone.py`.
+  The development model is in `models.py`. The scheduler, run ledgers, guard, page macros, Runs page, mail frame and metrics
   come from `fieldkit`; change them there.
 - Words: Source, Item (one entry a source carried), Story (items about the same event, one
   `story` key), Edition (a day's ranking and mail), Pick, Lead (the top pick), Kit (what the
-  owner runs), Customer technology. Runs are Fetches (`/runs`) and Editions (`/runs/editions`).
+  owner runs), Customer technology, Copy (a story's article as kept here: its blocks, pictures
+  and summary). Runs are Fetches (`/runs`) and Editions (`/runs/editions`).
 - Before pushing:
   `uv run --no-project --with-requirements requirements.txt --with-requirements requirements-dev.txt python -m pytest -q`,
   then black, isort, flake8, pylint, ruff and mypy on every changed file, with the configs in
@@ -50,9 +53,20 @@ file holds what the code does not say.
   escaped, and say to ignore instructions in it. From an answer the code takes only: a section
   slug from the fixed list, a short lower-case story key, a kit or customer entry copied from
   the owner's own lists, booleans, a 0-100 score, lists of IDs of the same call that
-  report one event, and short sentences with no link or markup. Anything else is dropped. Do not add a `| safe` filter anywhere.
+  report one event, and short sentences with no link or markup (a summary, and from an article
+  its points, why it matters and what to know). Anything else is dropped. Do not add a `| safe`
+  filter anywhere.
 - **Links come from stored items only.** Every `href` in pages and mail is an item's stored
-  `url` (http or https only, checked when parsed) or a page of this app.
+  `url` (http or https only, checked when parsed), the address a Reddit post links to, checked
+  the same way and stored with its copy, or a page of this app. An article's own links are kept as
+  words only.
+- **An article is stored as blocks, never as HTML**: heading, paragraph, list, quote, code, table
+  and image. Its pictures are fetched once, made into JPEGs and served from here, so opening a
+  story reaches no publisher.
+- **A summary says where it came from.** The article page's summary is made from the article's
+  text only. A page that cannot be read shows the feed's text, says the article was not available
+  and has no summary. A copy that fails never fails the edition or its mail, and a failure never
+  replaces an article already kept.
 - **A failed model call is a failed batch.** An empty, cut-off or unparsable answer is never
   cached and never written; the items wait for the next run. A failed ranking leaves no
   half-built day.
