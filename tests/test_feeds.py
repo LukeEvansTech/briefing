@@ -1,6 +1,7 @@
 """Feed parsing in four formats, conditional GET, a failing source and the read caps."""
 
 import json
+import threading
 import urllib.error
 
 import pytest
@@ -111,6 +112,27 @@ def test_failing_source_keeps_its_error_and_count(settings, db):
     fetch.run(db, s, reader=Fine(data.entries(2)))
     row = db.one("SELECT * FROM sources WHERE id = ?", sid)
     assert row["last_error"] is None and row["fail_count"] == 0 and row["etag"] == '"e"'
+
+
+def test_feeds_are_read_together_and_stored_in_their_own_order(settings, db):
+    s = settings()
+    first = data.source(db)
+    data.source(db, "Other", "https://other.example/feed")
+    other_read = threading.Event()
+
+    class Together:
+        def read(self, src):
+            if src["id"] == first and not other_read.wait(2):  # answers only while Other is read
+                raise FeedError("read alone")
+            other_read.set()
+            return data.entries(1, prefix=f"S{src['id']}"), None, None
+
+    run_id = fetch.run(db, s, reader=Together())
+    rows = db.all("SELECT * FROM fetch_run_sources WHERE run_id = ? ORDER BY rowid", run_id)
+    assert [(r["name"], r["count"], r["error"]) for r in rows[:2]] == [
+        (f"Example News (#{first})", 1, None),
+        (f"Other (#{first + 1})", 1, None),
+    ]
 
 
 def test_partial_when_one_of_two_fails(settings, db):
