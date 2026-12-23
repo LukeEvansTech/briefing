@@ -359,6 +359,38 @@ def test_a_failure_that_may_pass_is_tried_again_after_an_hour(db, item, web):
     assert URL not in web["asked"][before:]  # only the part that was left out
 
 
+def test_a_failure_is_tried_less_and_less_often_and_still_grows_old(db, item, web):
+    web[URL] = 503
+    copies.fill(db, item, reader.read_page, model())
+
+    def ago(**kw):
+        return (runs.parse(runs.now()) - dt.timedelta(**kw)).strftime(runs.FORMAT)
+
+    made = ago(hours=10)
+    db.run("UPDATE article_copies SET fetched = ?, tried = ?", made, ago(hours=4))  # after six
+    assert not copies.due(db, item["id"])
+    db.run("UPDATE article_copies SET tried = ?", ago(hours=5))  # after five
+    assert copies.due(db, item["id"])
+    copies.fill(db, item, reader.read_page, model())
+    assert db.one("SELECT fetched FROM article_copies")["fetched"] == made
+    web[URL] = data.ARTICLE
+    copies.fill(db, item, reader.read_page, model())
+    assert db.one("SELECT fetched FROM article_copies")["fetched"] > made  # read now, so new
+
+
+@pytest.mark.usefixtures("web")
+def test_a_copy_still_being_made_is_not_shown_as_whole(db, item):
+    during = []
+
+    class Slow(data.Model):
+        def complete_full(self, prompt, *a, **kw):
+            during.append(copies.due(db, item["id"]))
+            return super().complete_full(prompt, *a, **kw)
+
+    copies.fill(db, item, reader.read_page, Slow(json.dumps(SAID)))
+    assert during == [True] and not copies.due(db, item["id"])
+
+
 @pytest.mark.usefixtures("web")
 def test_a_failure_never_replaces_an_article(db, item):
     copies.fill(db, item, reader.read_page, model())

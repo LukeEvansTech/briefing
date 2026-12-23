@@ -127,6 +127,21 @@ def edition(db: DB, day: str = "") -> Any:
     )
 
 
+def recent(db: DB, since: str) -> list[dict]:
+    """The editions from the day ``since`` on, newest first, each with its lead's title, the mail
+    kept of it and a version that changes when the edition or a vote in it does."""
+    rows = db.all(
+        "SELECT d.day, d.mail_edition AS mail, d.built_at || ' ' || d.mail_state"
+        " || ' ' || coalesce(d.mail_edition, 0)"
+        " || ' ' || (SELECT SUM(version) FROM items WHERE day = d.day) AS version,"
+        " (SELECT title FROM items WHERE day = d.day AND pick = 1"
+        " ORDER BY lead DESC, rank DESC, id LIMIT 1) AS lead"
+        f" FROM days d WHERE d.day >= ? AND {HAS_ITEMS} ORDER BY d.day DESC",  # nosec B608
+        since,
+    )
+    return [{**dict(r), "title": pages.day(r["day"])} for r in rows]
+
+
 def _is_day(word: str, day: str, mail_state: str) -> bool:
     """Whether a typed word fits this day. One or two digits are the day of the month, or the 2
     of "2 Jan" would be found in every date of 2026."""

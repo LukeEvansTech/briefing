@@ -14,7 +14,8 @@ file holds what the code does not say.
   its page, `copies.expire` deletes old copies that are not saved, and `archive.py` sends the
   saved to raindrop.io from a queue the save fills. Votes and what they teach: `votes.py`. Sources and
   the seed file: `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`;
-  the phone app's JSON (today's edition, an article and the vote, under `/api/v1`): `phone.py`.
+  the phone app's JSON (today's edition, an article, the vote and what to keep offline, under
+  `/api/v1`): `phone.py`.
   The development model is in `models.py`. The scheduler, run ledgers, guard, page macros, Runs page, mail frame and metrics
   come from `fieldkit`; change them there.
 - Words: Source, Item (one entry a source carried), Story (items about the same event, one

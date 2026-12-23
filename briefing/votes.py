@@ -101,6 +101,27 @@ def set_vote(db: DB, item_id: int, wanted: str) -> tuple[str, dict[str, str]]:
     return "stale", {}
 
 
+def want(db: DB, item_id: int, wanted: str, reasons: list[str], version: int) -> str:
+    """Make an item's vote ``wanted`` ("" for none) with these reasons, for a phone that may send
+    it late or twice: it sets, never toggles, and one already so is ``"saved"`` whatever the
+    version. Otherwise ``"stale"`` when it changed since ``version``, or ``"missing"``."""
+    if wanted not in ("", *NUMBER) or any(r not in REASONS for r in reasons):
+        raise ValueError("not a vote this app knows")
+    if reasons and wanted != "bad":
+        raise ValueError("a reason goes with Bad")
+    row = db.one("SELECT vote, reasons FROM items WHERE id = ?", item_id)
+    if row is None:
+        return "missing"
+    had = {r for r in row["reasons"].split(",") if r}
+    if (row["vote"] or "") == wanted and had == set(reasons):
+        return "saved"
+    try:
+        why = ",".join(dict.fromkeys(reasons))
+        return "saved" if _put(db, item_id, wanted, version, why) else "missing"
+    except verdict.Stale:
+        return "stale"
+
+
 def restore(db: DB, item_id: int, was: str, reasons: str, at: str, version: int) -> str:
     """Undo a press from the mail: put back the vote, reasons and vote time it replaced, only
     while the item is still at the version that press left. ``"saved"``, ``"stale"`` or
