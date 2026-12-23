@@ -14,8 +14,9 @@ import logging
 import re
 import time
 import urllib.parse
-from collections import Counter
-from typing import Any, Callable
+from collections import Counter, deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
@@ -77,6 +78,47 @@ class Reader:
         if got.body is None:
             return None, got.etag, got.modified
         return feeds.parse(got.body, got.url or src["url"]), got.etag, got.modified
+
+
+AT_ONCE = 4  # feeds a fetch reads together, and how many answers wait to be stored
+
+
+class _Read:
+    """One feed's answer, read ahead on a pool thread and given to ``read_one`` in its turn."""
+
+    def __init__(self, reader: Reader, src: Any) -> None:
+        began = time.monotonic()
+        self.got, self.error = None, None
+        try:
+            self.got = reader.read(src)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            self.error = e
+        self.seconds = time.monotonic() - began
+
+    @classmethod
+    def ahead(cls, reader: Reader, src: Any) -> _Read | None:
+        """None for Reddit: its client keeps one token, so it is read in turn."""
+        return None if src["kind"] == "reddit" else cls(reader, src)
+
+    def read(self, _src: Any) -> tuple[list[Entry] | None, str | None, str | None]:
+        if self.error:
+            raise self.error
+        assert self.got is not None  # nosec B101: set when there is no error
+        return self.got
+
+
+def _ahead(
+    pool: ThreadPoolExecutor, reader: Reader, srcs: list[Any]
+) -> Iterator[tuple[Any, _Read | None]]:
+    """Each source with its read, in the sources' order, at most ``AT_ONCE`` reads ahead."""
+    waiting: deque[tuple[Any, Future[_Read | None]]] = deque()
+    for src in srcs:
+        waiting.append((src, pool.submit(_Read.ahead, reader, src)))
+        if len(waiting) == AT_ONCE:
+            first, read = waiting.popleft()
+            yield first, read.result()
+    for first, read in waiting:
+        yield first, read.result()
 
 
 UNDATED = 10  # entries with no date stored from one read, in feed order: their age is unknown
@@ -211,7 +253,11 @@ def sources(
 
 
 def read_one(
-    db: DB, reader: Reader, src: Any, dry_run: bool = False, max_age_days: int = MAX_AGE_DAYS
+    db: DB,
+    reader: Reader | _Read,
+    src: Any,
+    dry_run: bool = False,
+    max_age_days: int = MAX_AGE_DAYS,
 ) -> tuple[int | None, str | None]:
     """Read and store one source; (new items, None), (None, error), or (None, None) when the
     source was deleted while it was read."""
@@ -295,22 +341,25 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
     try:
         read_any = False
         errors: list[str] = []
-        for src in sources(db, s, only):
-            began = time.monotonic()
-            try:
-                added, error = read_one(db, reader, src, max_age_days=s.max_age_days)
-            except Exception as e:  # pylint: disable=broad-exception-caught
-                log.warning("source %s not stored: %s", src["id"], reason(e))
-                added, error = None, reason(e)
-            name = f"{src['title']} (#{src['id']})"
-            if added is None and error is None:
-                FETCH.source(db, run_id, f"{name} removed while being read", 0)
-                continue
-            FETCH.source(db, run_id, name, added, error, time.monotonic() - began)
-            if error is None:
-                read_any = True
-            else:
-                errors.append(error)
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            # Stored one at a time in the sources' own order; only the reads overlap.
+            for src, got in _ahead(pool, reader, sources(db, s, only)):
+                began = time.monotonic()
+                try:
+                    added, error = read_one(db, got or reader, src, max_age_days=s.max_age_days)
+                except Exception as e:  # pylint: disable=broad-exception-caught
+                    log.warning("source %s not stored: %s", src["id"], reason(e))
+                    added, error = None, reason(e)
+                name = f"{src['title']} (#{src['id']})"
+                if added is None and error is None:
+                    FETCH.source(db, run_id, f"{name} removed while being read", 0)
+                    continue
+                took = time.monotonic() - began + (got.seconds if got else 0)
+                FETCH.source(db, run_id, name, added, error, took)
+                if error is None:
+                    read_any = True
+                else:
+                    errors.append(error)
         if s.llm_on:
             sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
         # Sorting what was stored before does not make a fetch in which every source failed
