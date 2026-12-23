@@ -2,7 +2,7 @@
 
 Times are UTC in ``runs.FORMAT`` (``2026-01-02 07:00:00``), so they sort as text and the shared
 page helpers read them. Items are kept for good. The copies of their articles (``copies.py``)
-sit in tables of their own. Two run ledgers live beside the tables, one per job, each with its
+sit in tables of their own and go after ``copies.DAYS`` unless saved. Two run ledgers live beside the tables, one per job, each with its
 own lock: fetches (``fetch_runs``) and editions (``edition_runs``).
 """
 
@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from fieldkit import editions, llm_cache, runs
+from fieldkit import bookmarks, editions, llm_cache, retention, runs
 from fieldkit.db import DB, add_column
 
 FETCH = runs.Ledger(prefix="fetch_")
@@ -23,7 +23,15 @@ FETCH_LOCK, EDITION_LOCK = "fetch", "edition"
 SCORE_CAP = 20.0  # a learned score stays within plus or minus this
 TEXTS = ("profile", "kit", "customer")  # the owner's own text, each saved with a version
 
-SCHEMA = FETCH.schema + EDITION.schema + llm_cache.SCHEMA + editions.SCHEMA + """
+LIBRARY = (
+    FETCH.schema
+    + EDITION.schema
+    + llm_cache.SCHEMA
+    + editions.SCHEMA
+    + bookmarks.SCHEMA
+    + retention.SCHEMA
+)
+SCHEMA = LIBRARY + """
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused, so an old form cannot match a new row
     kind TEXT NOT NULL CHECK (kind IN ('rss', 'reddit')),
@@ -94,6 +102,16 @@ CREATE TABLE IF NOT EXISTS article_pictures (
     name TEXT NOT NULL,             -- from the bytes, so its address changes when they do
     jpeg BLOB NOT NULL,
     PRIMARY KEY (item_id, name)
+);
+CREATE TABLE IF NOT EXISTS archive_sends (   -- saved articles for the archive (archive.py)
+    item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    queued TEXT NOT NULL,
+    sent TEXT,                      -- NULL while it waits
+    archive_id TEXT,
+    refused INTEGER NOT NULL DEFAULT 0,  -- the archive will never take it
+    tries INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS days (
     day TEXT PRIMARY KEY,

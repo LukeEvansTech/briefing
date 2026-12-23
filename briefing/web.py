@@ -5,6 +5,7 @@ page showed, so an out-of-date form changes nothing."""
 from __future__ import annotations
 
 import re
+import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
@@ -13,10 +14,22 @@ from urllib.parse import urlsplit
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import api, design, guard, mail, metrics, pages, reddit, runs, scheduler, verdict
+from fieldkit import (
+    api,
+    bookmarks,
+    design,
+    guard,
+    mail,
+    metrics,
+    pages,
+    reddit,
+    runs,
+    scheduler,
+    verdict,
+)
 from fieldkit.db import DB
 
-from . import copies
+from . import archive, copies
 from . import db as store
 from . import edition, fetch, letter, phone, sources, view, votes
 from .config import SECTIONS, Settings
@@ -28,6 +41,7 @@ IDENTITY = letter.IDENTITY
 TABS = [
     ("today", "Today", "/"),
     ("days", "Days", "/days"),
+    ("saved", "Saved", "/saved"),
     ("sources", "Sources", "/sources"),
     ("profile", "Profile", "/profile"),
     ("runs", "Runs", "/runs"),
@@ -45,6 +59,10 @@ NOTES = {
     ),
     "added": ("ok", "Source added."),
     "deleted": ("ok", "Source removed."),
+    "kept": (
+        "warn",
+        "That source has saved articles, so it was not removed. Unsave them first, or turn it off.",
+    ),
 }
 RUN_CODES = {
     "started": ("ok", "Started."),
@@ -412,6 +430,25 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     # A thumb pressed in the mail: a signed link, recorded only when a person opens it. Undo
     # carries what the press replaced and the version it left, so it undoes that press only.
     pages.mail_action(app, tpl, db=db, path=letter.VOTE, act=mail_vote, undo=mail_undo)
+
+    def also(c: sqlite3.Connection, key: str, saved: bool) -> None:
+        if s.archive_token or not saved:
+            archive.queue(c, key, saved)
+
+    # "saved edition" is a mail kept as it was sent, so these are always "saved articles"
+    bookmarks.page(
+        app,
+        tpl,
+        db=db,
+        items=lambda keys: copies.listed(db, keys),
+        also=also,
+        title="Saved articles",
+        context=lambda _request: {
+            "nav": "saved",
+            "version": s.common.version,
+            "sign_out_url": s.common.sign_out_url,
+        },
+    )
     pages.notifications_page(
         app,
         tpl,
@@ -436,6 +473,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             "sources_failing": db.one(
                 "SELECT COUNT(*) AS n FROM sources WHERE enabled = 1 AND fail_count > 0"
             )["n"],
+            "archive_oldest_unsent_timestamp_seconds": (
+                archive.oldest(db) if s.archive_token else 0.0
+            ),
             "items_total": db.one("SELECT COUNT(*) AS n FROM items")["n"],
         }
 
@@ -478,16 +518,23 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     pages.errors(app, tpl, version=s.common.version)
 
     if start_scheduler and s.scheduler:
-        start_jobs(db, s)
+        start_jobs(db, s, copier)
     return app
 
 
-def start_jobs(db: DB, s: Settings) -> None:
+def start_jobs(db: DB, s: Settings, copier: copies.Copier) -> None:
     """The schedules, and a catch-up for a run a restart cost. The edition is caught up only
     once today's own time has passed, so a start before it never builds today's early."""
     tz = s.common.timezone
     scheduler.start(s.fetch_schedule, tz, lambda: fetch.run(db, s), "fetch")
     scheduler.start(s.edition_schedule, tz, lambda: edition.run(db, s), "edition")
+    scheduler.start("30 4 * * *", tz, lambda: copies.expire(db), "retention")
+
+    def saved_pass() -> None:
+        copier.open_saved()
+        archive.run(db, s.archive_token)
+
+    scheduler.start("*/5 * * * *", tz, saved_pass, "saved articles")
 
     def catch_up() -> None:
         if scheduler.missed(s.fetch_schedule, tz, fetch.last_started(db)):

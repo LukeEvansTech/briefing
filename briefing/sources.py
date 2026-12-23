@@ -12,6 +12,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
+from fieldkit import bookmarks
 from fieldkit.db import DB
 
 from . import db as store
@@ -119,8 +120,12 @@ def change(db: DB, source_id: int, version: int, wanted: dict[str, Any]) -> str:
 
 def delete(db: DB, source_id: int, version: int) -> str:
     """Remove a source and, with it, its items and their votes; the sections those votes
-    counted in are scored again in the same transaction."""
+    counted in are scored again in the same transaction. ``"kept"`` when one of them is saved:
+    a saved article stays until the owner takes it off the list."""
     with store.write(db) as c:
+        ids = [r["id"] for r in c.execute("SELECT id FROM items WHERE source_id = ?", (source_id,))]
+        if bookmarks.saved(c, ids):
+            return "kept"
         voted = c.execute(
             "SELECT DISTINCT section FROM items WHERE source_id = ? AND vote IS NOT NULL"
             " AND section IS NOT NULL",

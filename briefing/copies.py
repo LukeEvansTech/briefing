@@ -4,7 +4,8 @@
 The edition makes a copy of every story it shows; any other story's is made when it is first
 opened. A copy is made in steps that can each be done again: the page is read, the model writes
 the summary, the pictures are fetched. A step that fails leaves a copy that says so, and is
-tried again when the story is opened an hour or more later.
+tried again when the story is opened an hour or more later. A copy is deleted after ``DAYS``
+unless its story is saved, and a saved article is never read again.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, NamedTuple
 
-from fieldkit import api, net, runs
+from fieldkit import api, bookmarks, net, retention, runs
 from fieldkit.db import DB
 from PIL import Image, ImageOps
 
@@ -32,6 +33,7 @@ from .reader import ARTICLE_MIN, Block
 log = logging.getLogger(__name__)
 PageReader = Callable[[str], str]
 AGAIN = dt.timedelta(hours=1)
+DAYS = 14  # how long a copy is kept
 ANSWER = 4000  # the model's output budget
 SENTENCE_MAX, PART_MAX, POINTS_MAX = 300, 600, 5
 WIDE, TALL = 1200, 4000  # a stored picture's most pixels: a phone's width, and a long chart
@@ -125,8 +127,8 @@ def prompt(item: Any, text: str, length: str) -> str:
 
 
 def keep(db: DB, item_id: int, page: Page, retry: bool, said: dict[str, Any] | None) -> None:
-    """Store a copy, in place of any there was, but never a failure in place of an article. Its
-    pictures still have their own addresses, which never leave this module, until ``pictures``
+    """Store a copy, in place of any there was, but never a failure in place of an article, nor
+    anything in place of a saved one, which stays as it was when it was saved. Its pictures still have their own addresses, which never leave this module, until ``pictures``
     has fetched them. ``tried`` stays empty until ``fill`` has been over it, so a story opened
     before then is not taken for finished."""
     blocks = [] if page.missing else list(page.blocks)
@@ -134,7 +136,7 @@ def keep(db: DB, item_id: int, page: Page, retry: bool, said: dict[str, Any] | N
         old = c.execute(
             "SELECT chars, brief FROM article_copies WHERE item_id = ? AND missing = ''", (item_id,)
         ).fetchone()
-        if old and page.missing:
+        if old and (page.missing or bookmarks.saved(c, [item_id])):
             return
         kept = json.dumps(said, ensure_ascii=False) if said else None
         if old and kept is None and old["chars"] == len(page):  # the same article, read again
@@ -285,6 +287,34 @@ ITEM = (
 )
 
 
+def expire(db: DB, dry: bool = False, now: dt.datetime | None = None) -> retention.Ran:
+    """Delete the copies more than ``DAYS`` old, their pictures with them, but for the saved."""
+    return retention.run(
+        db, "article_copies", DAYS, key="item_id", created="fetched", dry=dry, now=now
+    )
+
+
+def listed(db: DB, keys: list[str]) -> list[dict[str, Any]]:
+    """The stories of these bookmark keys, as the list of saved articles shows them."""
+    rows = db.all(
+        "SELECT i.id, i.title, s.title AS source, i.image IS NOT NULL AS own,"
+        " (SELECT name FROM article_pictures WHERE item_id = i.id ORDER BY rowid LIMIT 1) AS name"
+        " FROM items i JOIN sources s ON s.id = i.source_id"
+        " WHERE CAST(i.id AS TEXT) IN (SELECT value FROM json_each(?))",
+        json.dumps(keys),
+    )
+    return [
+        {
+            "key": str(r["id"]),
+            "name": r["title"],
+            "url": f"/items/{r['id']}",
+            "photo": picture_path(r["id"], r["name"] or "") if r["name"] or r["own"] else None,
+            "facts": r["source"],
+        }
+        for r in rows
+    ]
+
+
 class Copier:
     """Makes the copies of stories as they are opened, away from the request that asked: a page
     and a model take longer than a phone waits. One at a time for each story, three in all."""
@@ -306,6 +336,14 @@ class Copier:
             self._busy[item["id"]] = made
         made.start()
         return True
+
+    def open_saved(self) -> None:
+        """Start a copy of each saved story that has none: one saved after its copy had gone."""
+        for item in self.db.all(
+            ITEM.partition(" WHERE ")[0] + " JOIN fk_bookmarks b ON b.key = CAST(i.id AS TEXT)"
+            " WHERE b.saved = 1 AND i.id NOT IN (SELECT item_id FROM article_copies)"
+        ):
+            self.open(item)
 
     def _make(self, item: dict) -> None:
         try:
@@ -402,4 +440,5 @@ def view(db: DB, copier: Copier | None, item_id: int) -> dict | None:
         "notice": notice,
         "summary": json.loads(row["brief"]) if row is not None and row["brief"] else None,
         "blocks": blocks,
+        "saved": bool(bookmarks.saved(db, [item_id])),
     }

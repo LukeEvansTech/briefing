@@ -10,6 +10,7 @@
   {%- if a.discussion %}
   <a class="btn" href="{{ a.discussion | reddit(reddit_client) }}" rel="noopener noreferrer">Open Reddit post</a>
   {%- endif %}
+  {{ p.save(a.id, a.saved, back="/items/" ~ a.id) }}
 </div>
 {%- if a.notice %}
 <p class="notice" role="status">{{ a.notice }}</p>
