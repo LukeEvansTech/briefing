@@ -40,7 +40,7 @@
 <section class="panel" id="votes">
   {{ p.panel_head("Last votes", votes | length) }}
   {%- if votes %}
-  <ul class="plain">{% for v in votes %}<li><a href="{{ v.url | reddit(reddit_client) }}" rel="noopener noreferrer">{{ v.title }}</a>
+  <ul class="plain">{% for v in votes %}<li><a href="/items/{{ v.id }}">{{ v.title }}</a>
     <small class="muted">{{ v.vote | capitalize }} · {{ v.source_title }} · {{ p.when(v.voted_at, relative=true) }}</small></li>{% endfor %}</ul>
   {%- else %}{{ p.empty("No votes yet", "Good or Bad on Today teaches the ranking what you want.") }}{% endif %}
 </section>

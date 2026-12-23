@@ -1,6 +1,6 @@
 """The pages on localhost with invented sources and items, both models faked, for a look in a
 browser. Nothing here reaches a network: feeds are parsed from the tests' invented samples,
-articles are never fetched and the mail is written to a file instead of sent.
+every article is one invented page (some refuse to be read, as a paywall does) and the mail is written to a file instead of sent.
 
     python scripts/demo.py [port] [mail-file]
 """
@@ -8,6 +8,7 @@ articles are never fetched and the mail is written to a file instead of sent.
 import os
 import sys
 import tempfile
+import urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,7 +82,19 @@ sid = data.source(db, "Atom Example", "https://atom.example/feed.xml", "other")
 fetch.store(db, sid, feeds.parse(data.ATOM, "https://atom.example/feed.xml"))
 db.run("UPDATE sources SET last_ok = datetime('now') WHERE id != ?", sid)
 fetch.run(db, s, "manual", reader=type("R", (), {"read": lambda self, src: (None, None, None)})())
-edition.run(db, s, "manual", mail=False, read=lambda _url: "")
+
+
+def _web(url, *_a, **_k):
+    """One invented article and its picture; every third story's page refuses to be read."""
+    if "/img/" in url:
+        return data.page(data.picture(), "image/png", url)
+    if url.endswith("1"):
+        raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
+    return data.page(data.ARTICLE, url=url)
+
+
+net.open_public = _web
+edition.run(db, s, "manual", mail=False)
 db.run("UPDATE sources SET last_error = 'HTTP 503', fail_count = 3 WHERE id = ?", sid)
 day = db.one("SELECT day FROM days")["day"]
 first = db.one("SELECT id, version FROM items WHERE lead = 1")
@@ -92,15 +105,7 @@ if len(sys.argv) > 2:
         letter.render(s, letter.content(db, day), db=db)[1], encoding="utf-8"
     )
 
-# The served pages reach no network either: "Fetch now" and "Add source" read nothing new, and
-# an edition built from "Run now" summarises from feed text.
+# The served pages reach no network either: "Fetch now" and "Add source" read nothing new.
 fetch.Reader.read = lambda self, src: ([], None, None)  # type: ignore[method-assign]
-
-
-def _offline(*_a, **_k):
-    raise OSError("the demo reaches no network")
-
-
-net.get_public = _offline
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8798
 uvicorn.run(create_app(s, db), host="127.0.0.1", port=port)

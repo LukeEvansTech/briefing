@@ -760,7 +760,7 @@ def test_a_post_with_no_page_to_read_shows_the_picture_its_source_named(db, monk
         "picture": "https://preview.example/mid.jpg",
     }
     model = data.Model(json.dumps({"summary": "Fine."}))
-    _said, _source, image = edition.summarise(db, model, item, False, lambda _u: "")
+    _said, _source, image, _told = edition.summarise(db, model, item, False, lambda _u: "")
     assert asked == [["https://preview.example/mid.jpg"]] and image[:2] == b"\xff\xd8"
     # and one that names none asks for nothing
     edition.summarise(db, model, {**item, "picture": ""}, False, lambda _u: "")

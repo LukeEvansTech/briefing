@@ -16,7 +16,7 @@ def stages(db, table, run_id):
 
 
 def test_sort_and_edition_commands_record_their_runs(settings, capsys, monkeypatch):
-    monkeypatch.setattr(net, "get_public", lambda *_args, **_kwargs: b"")
+    monkeypatch.setattr(net, "open_public", data.no_page)
     s = settings(BRIEFING_FAKE_LLM="1")
     db = open_db(s.common.db_path)
     sid = data.source(db)
@@ -38,6 +38,7 @@ def test_sort_and_edition_commands_record_their_runs(settings, capsys, monkeypat
         "same event",
         "articles",
         "mail",
+        "copies",
     ]
     articles = db.one(
         "SELECT * FROM edition_run_sources WHERE run_id = ? AND name = 'articles'", run["id"]
@@ -285,7 +286,7 @@ def test_an_edition_whose_mail_failed_exits_non_zero(settings, monkeypatch):
     s = settings(BRIEFING_FAKE_LLM="1")
     db = open_db(s.common.db_path)
     fetch.store(db, data.source(db), data.entries(2))
-    monkeypatch.setattr(net, "get_public", lambda *_args, **_kwargs: b"")
+    monkeypatch.setattr(net, "open_public", data.no_page)
     monkeypatch.setattr(letter, "deliver", lambda *_a, **_k: "failed: SMTP refused")
     assert cli.main(["edition"]) == 1
 

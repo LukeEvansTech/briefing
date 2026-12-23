@@ -25,8 +25,13 @@ items up and down.
   fails twice the edition goes out without it and its run reads partial), picks up to 25 (each section's best two
   scored 40 or more first, then the rest by score, at most 5 a section), summarises each
   from its article (or the feed text when the page cannot be read), keeps the picture the
-  page names for itself, and mails the day, under one "Open in Briefing" button: the lead story, For your customers, Affects your kit,
-  then the picks by section and a link to the day page.
+  page names for itself, and mails the day, under one "Open in Briefing" button: the lead story,
+  For your customers, Affects your kit, then the picks by section and a link to the day page.
+- **Article pages**: a story opens here, with a summary (the main points, why it matters, what to
+  know), a button to the original, and the article's own text and pictures. The edition keeps a
+  copy of every story it shows; any other story's is made when it is first opened. A Reddit
+  story's article is the post itself, or the page it links to when the post is only a link. When a
+  page cannot be read (a paywall, a block), the page says so and shows the feed's text.
 - **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
   (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,
   Profile (profile, kit and customer texts, and what the votes taught) and Runs.

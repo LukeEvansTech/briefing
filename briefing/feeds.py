@@ -19,7 +19,7 @@ import urllib.request
 import xml.etree.ElementTree as ET  # nosec B405: expat refuses entity expansion bombs
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from fieldkit import net
 from fieldkit.runs import FORMAT
@@ -28,7 +28,6 @@ TEXT_MAX = 4000
 TITLE_MAX = 500
 FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds reach 8 MB
 PAGE_MAX = 2_000_000
-ARTICLE_MAX = 12_000  # characters of an article given to the model
 SKIP = {
     "script",
     "style",
@@ -68,70 +67,29 @@ class Fetched:
 
 
 class _Text(HTMLParser):
-    """Plain text of an HTML fragment or page. With ``paragraphs``, only the text of block
-    elements (p, li, h1-h4, blockquote, pre), and when the page has an <article>, only what is
-    inside it."""
+    """Plain text of an HTML fragment."""
 
-    BLOCKS = {"p", "li", "h1", "h2", "h3", "h4", "blockquote", "pre"}
-
-    def __init__(self, paragraphs: bool = False) -> None:
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.paragraphs = paragraphs
         self.skip = 0
-        self.block = 0
-        self.article = 0
         self.parts: list[str] = []
-        self.blocks: list[tuple[bool, str]] = []
-        self.current: list[str] = []
-        self.open_p = False  # a <p> may end with no </p>: the next block or its container ends it
-
-    def flush(self) -> None:
-        """End the block being read, its end tag written or not."""
-        if self.current:
-            self.blocks.append((self.article > 0, " ".join(self.current)))
-        self.current, self.block, self.open_p = [], 0, False
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if tag in SKIP:
             self.skip += 1
-        elif tag == "article":
-            self.flush()
-            self.article += 1
-        elif tag in self.BLOCKS:
-            if self.open_p:
-                self.flush()
-            self.block += 1
-            self.open_p = self.open_p or tag == "p"
         elif tag in ("br", "p", "div", "li"):
             self.parts.append(" ")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in SKIP:
             self.skip = max(0, self.skip - 1)
-        elif tag == "article":
-            self.flush()
-            self.article = max(0, self.article - 1)
-        elif tag in self.BLOCKS and self.block:
-            self.block -= 1
-            if not self.block:
-                self.flush()
-        elif self.open_p and tag in ("div", "section", "main", "body", "html", "td", "nav"):
-            self.flush()
 
     def handle_data(self, data: str) -> None:
-        if self.skip:
-            return
-        self.parts.append(data)
-        if self.block:
-            self.current.append(data)
+        if not self.skip:
+            self.parts.append(data)
 
     def text(self) -> str:
-        if not self.paragraphs:
-            return squash(" ".join(self.parts))
-        self.flush()  # a block the page never closed
-        inside = [t for a, t in self.blocks if a]
-        chosen = inside if inside else [t for _, t in self.blocks]
-        return "\n\n".join(s for s in (squash(t) for t in chosen) if s)
+        return squash(" ".join(self.parts))
 
 
 def squash(text: str) -> str:
@@ -162,14 +120,6 @@ def rss_title(text: str) -> str:
     """An RSS title: RSS never says whether it holds HTML, so markup is stripped only when it
     has a real tag; otherwise it is text with its entities decoded."""
     return text if TITLE_TAG.search(text) else squash(html.unescape(text))
-
-
-def article_text(body: bytes, cap: int = ARTICLE_MAX) -> str:
-    """The paragraphs of a fetched page, capped."""
-    p = _Text(paragraphs=True)
-    p.feed(body.decode("utf-8", "replace"))
-    p.close()
-    return p.text()[:cap]
 
 
 def web_link(url: Any, base: str = "") -> str:
@@ -473,28 +423,20 @@ def picture(links: list[str], get: Any = net.get_public) -> bytes:
 
 
 class Page(str):
-    """An article's text, with the bytes of its picture beside it, fetched when first read."""
+    """An article's text for the model, with the article itself as blocks (``reader.py``) and
+    the bytes of its picture beside it, fetched when first read."""
 
     pictures: tuple[str, ...] = ()
+    blocks: Sequence[dict[str, Any]] = ()
+    missing: str = ""  # why this is not the whole article, in this app's words; '' when it is
+    url: str = ""  # the article a Reddit post only links to
+
+    @classmethod
+    def of(cls, text: str, **parts: Any) -> Page:
+        made = cls(text)
+        made.__dict__.update(parts)
+        return made
 
     @functools.cached_property
     def image(self) -> bytes:
-        return picture(list(self.pictures))
-
-
-def read_page(url: str) -> Page:
-    """The paragraphs of an article, through fieldkit's public-address fetch; raises
-    FeedError for a refused, blocked or empty page."""
-    if not web_link(url):
-        raise FeedError("not an http(s) address")
-    try:
-        body = net.get_public(url, limit=PAGE_MAX, timeout=30)
-    except urllib.error.HTTPError as e:
-        raise FeedError(f"HTTP {e.code}") from None
-    except ValueError:
-        raise FeedError("refused: not a public address") from None
-    except (OSError, urllib.error.URLError) as e:
-        raise FeedError(f"could not connect ({type(e).__name__})") from None
-    page = Page(article_text(body))
-    page.pictures = tuple(page_images(body))
-    return page
+        return picture(list(self.pictures)) if self.pictures else b""

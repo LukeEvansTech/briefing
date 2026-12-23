@@ -1,0 +1,17 @@
+{
+  "id": 2,
+  "title": "Story number 1",
+  "source": "Example News",
+  "at": "2026-01-02T08:00:00Z",
+  "url": "https://news.example/story/1",
+  "discussion": null,
+  "waiting": null,
+  "notice": "The full article was not available: the page gave too little text, as a subscriber-only or blocked page does. This is the text from its feed.",
+  "summary": null,
+  "blocks": [
+    {
+      "type": "paragraph",
+      "text": "Invented text."
+    }
+  ]
+}

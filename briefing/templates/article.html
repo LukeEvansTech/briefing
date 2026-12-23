@@ -1,0 +1,63 @@
+{#- One story to read: the summary made from its article, then the article. Every word is escaped
+  text and every picture is served here; the publisher is only reached by the button. -#}
+{%- extends "page.html" -%}
+{%- block title %}{{ a.title }}{% endblock -%}
+{%- block head %}{{ super() }}{% if a.waiting %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock -%}
+{%- block main -%}
+{{ p.page_head(a.title, level=1, wrap=true, sub=a.source ~ " · " ~ (a.at | local)) }}
+<div class="row">
+  <a class="btn primary" href="{{ a.url | reddit(reddit_client) }}" rel="noopener noreferrer">Open original article</a>
+  {%- if a.discussion %}
+  <a class="btn" href="{{ a.discussion | reddit(reddit_client) }}" rel="noopener noreferrer">Open Reddit post</a>
+  {%- endif %}
+</div>
+{%- if a.notice %}
+<p class="notice" role="status">{{ a.notice }}</p>
+{%- endif %}
+{%- if a.waiting %}
+<p class="notice" role="status">{{ a.waiting }}…</p>
+{%- endif %}
+{%- if a.summary %}
+<section class="panel" aria-labelledby="summary">
+  {{ p.panel_head("Summary", id="summary") }}
+  <div class="pad prose">
+    <ul>{% for point in a.summary.points %}<li>{{ point }}</li>{% endfor %}</ul>
+    <h3>Why it matters</h3>
+    <p>{{ a.summary.matters }}</p>
+    {%- if a.summary.know %}
+    <h3>What you need to know</h3>
+    <p>{{ a.summary.know }}</p>
+    {%- endif %}
+  </div>
+</section>
+{%- endif %}
+{%- if a.blocks %}
+<article class="prose">
+  {%- for b in a.blocks %}
+  {%- if b.type == "heading" %}
+  {% if b.level <= 2 %}<h2>{{ b.text }}</h2>{% else %}<h3>{{ b.text }}</h3>{% endif %}
+  {%- elif b.type == "paragraph" %}
+  <p>{{ b.text }}</p>
+  {%- elif b.type == "quote" %}
+  <blockquote>{% for part in b.text.split("\n\n") %}<p>{{ part }}</p>{% endfor %}</blockquote>
+  {%- elif b.type == "code" %}
+  <pre><code>{{ b.text }}</code></pre>
+  {%- elif b.type == "list" %}
+  {% if b.ordered %}<ol start="{{ b.start or 1 }}">{% else %}<ul>{% endif %}
+    {%- for i in b["items"] %}<li>{{ i }}</li>{% endfor %}
+  {%- if b.ordered %}</ol>{% else %}</ul>{% endif %}
+  {%- elif b.type == "table" %}
+  <div class="scroll" tabindex="0" role="region" aria-label="Table"><table>
+    <thead><tr>{% for c in b.header %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in b.rows %}<tr>{% for c in r %}<td{% if not loop.first %} data-label="{{ b.header[loop.index0][:80] }}"{% endif %}>{{ c }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  {%- elif b.type == "image" %}
+  <div class="ph whole">{{ p.picture(b.picture, b.alt or "", full=b.picture, id=loop.index, cls="") }}</div>
+  {%- if b.caption %}
+  <p class="muted small">{{ b.caption }}</p>
+  {%- endif %}
+  {%- endif %}
+  {%- endfor %}
+</article>
+{%- endif %}
+{%- endblock -%}

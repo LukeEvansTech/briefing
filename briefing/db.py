@@ -1,8 +1,9 @@
 """The app's schema and the small reads and writes many modules share.
 
 Times are UTC in ``runs.FORMAT`` (``2026-01-02 07:00:00``), so they sort as text and the shared
-page helpers read them. Items are kept for good. Two run ledgers live beside the tables, one
-per job, each with its own lock: fetches (``fetch_runs``) and editions (``edition_runs``).
+page helpers read them. Items are kept for good. The copies of their articles (``copies.py``)
+sit in tables of their own. Two run ledgers live beside the tables, one per job, each with its
+own lock: fetches (``fetch_runs``) and editions (``edition_runs``).
 """
 
 from __future__ import annotations
@@ -78,6 +79,23 @@ CREATE INDEX IF NOT EXISTS items_published ON items (published);
 CREATE INDEX IF NOT EXISTS items_fetched ON items (fetched);
 CREATE INDEX IF NOT EXISTS items_story ON items (story);
 CREATE INDEX IF NOT EXISTS items_voted ON items (voted_at);
+CREATE TABLE IF NOT EXISTS article_copies (  -- a copy of what an item links to (copies.py)
+    item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    fetched TEXT NOT NULL,          -- when the copy was made: its age
+    tried TEXT NOT NULL,            -- when a part of it was last tried
+    url TEXT NOT NULL,              -- the article a Reddit post only links to, or ''
+    missing TEXT NOT NULL,          -- why it is not the article, or ''
+    retry INTEGER NOT NULL,         -- reading it again may work
+    chars INTEGER NOT NULL,         -- how much text the model is given
+    blocks TEXT NOT NULL,           -- JSON (reader.py)
+    brief TEXT                      -- JSON: points, matters, know
+);
+CREATE TABLE IF NOT EXISTS article_pictures (
+    item_id INTEGER NOT NULL REFERENCES article_copies(item_id) ON DELETE CASCADE,
+    name TEXT NOT NULL,             -- from the bytes, so its address changes when they do
+    jpeg BLOB NOT NULL,
+    PRIMARY KEY (item_id, name)
+);
 CREATE TABLE IF NOT EXISTS days (
     day TEXT PRIMARY KEY,
     built_at TEXT NOT NULL,

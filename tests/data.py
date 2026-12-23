@@ -3,11 +3,15 @@ the reserved ``.test`` and ``.example`` names."""
 
 from __future__ import annotations
 
+import io
 import json
+from email.message import Message
 from types import SimpleNamespace
+from typing import Any
 
 from briefing import fetch
 from briefing.feeds import Entry
+from PIL import Image
 
 RSS = b"""<?xml version="1.0"?>
 <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Example News</title>
@@ -51,20 +55,73 @@ JSONFEED = json.dumps(
 ).encode()
 
 
+# An invented article on a page with everything a publisher puts round one
+ARTICLE = b"""<!doctype html><html><head><meta charset="utf-8"><title>Widgetd 4.2 is out</title>
+<style>p{color:red}</style></head><body>
+<header><nav><ul><li><a href="/">Home</a></li><li><a href="/news">News</a></li></ul></nav></header>
+<main><article><h1>Widgetd 4.2 fixes a critical flaw</h1><p class="byline">By A. Writer</p>
+<figure><picture><source srcset="/img/rack-600.webp 600w, /img/rack-1200.webp 1200w">
+<img src="/img/rack.jpg" alt="A rack of invented routers" width="1200" height="675"></picture>
+<figcaption>The routers the flaw reaches.</figcaption></figure>
+<p>Widgetd 4.2 was released on Tuesday and closes a flaw that let anyone on the same network
+sign in without a password. The project says every version since 4.0 is affected &amp; that it
+knows of attacks already under way.</p>
+<h2>What to do</h2>
+<ol><li>Update to 4.2.</li><li>Restart the service.<li>Change the <b>admin</b> password.</ol>
+<pre><code>    sudo widgetd update
+    sudo widgetd restart</code></pre>
+<blockquote><p>We should have found this sooner.</p><p>We are sorry.</p></blockquote>
+<h3>Affected versions</h3>
+<table><tr><th>Version</th><th>Fixed in</th></tr><tr><td>4.0</td><td>4.2</td></tr>
+<tr><td>4.1</td><td>4.2</td></tr></table>
+<p>Version 3 is not affected, but its support ends in March and the project asks everyone who
+still runs it to move before then. A tool that moves the settings across comes with 4.2.</p>
+<div class="related-stories"><h3>Related</h3><ul><li><a href="/a">Another story</a></li></ul></div>
+<aside class="newsletter"><p>Sign up for our newsletter to get this in your inbox.</p></aside>
+</article></main><section id="comments"><p>First!</p></section>
+<footer><p>Copyright Example News.</p></footer></body></html>"""
+
+
 class Resp:
     """What urllib's opener returns, enough for feeds.fetch."""
 
-    def __init__(self, body: bytes, headers: dict | None = None) -> None:
-        self.body, self.headers = body, headers or {}
+    def __init__(self, body: bytes, headers: Any = None, url: str = "") -> None:
+        self.body, self.headers, self.url = body, headers or {}, url
+
+    def geturl(self) -> str:
+        return self.url
 
     def read(self, _n: int = -1) -> bytes:
         return self.body
+
+    def read1(self, n: int = -1) -> bytes:
+        part, self.body = self.body[:n], self.body[n:]
+        return part
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_a):
         return False
+
+
+def page(body: bytes, headers: str = "text/html; charset=utf-8", url: str = "") -> Resp:
+    """What ``net.open_public`` gives for a page."""
+    sent = Message()
+    sent["Content-Type"] = headers
+    return Resp(body, sent, url)
+
+
+def no_page(*_a, **_kw):
+    """A page or a picture nobody answers for."""
+    raise OSError("no network here")
+
+
+def picture(size: tuple[int, int] = (640, 360)) -> bytes:
+    """An invented picture with enough in it not to pass for a plain background."""
+    out = io.BytesIO()
+    Image.effect_noise(size, 60).convert("RGB").save(out, "PNG")
+    return out.getvalue()
 
 
 def entries(
