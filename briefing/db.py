@@ -105,8 +105,6 @@ CREATE TABLE IF NOT EXISTS article_pictures (
 );
 CREATE TABLE IF NOT EXISTS archive_sends (   -- saved articles for the archive (archive.py)
     item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-    url TEXT NOT NULL,
-    title TEXT NOT NULL,
     queued TEXT NOT NULL,
     sent TEXT,                      -- NULL while it waits
     archive_id TEXT,

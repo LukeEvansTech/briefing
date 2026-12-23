@@ -37,8 +37,11 @@ def held(db):
     return [r["item_id"] for r in db.all("SELECT item_id FROM article_copies ORDER BY item_id")]
 
 
-def stories(db, n):
-    return data.items(db, data.source(db), data.entries(n))
+def stories(db, n, copied=False):
+    ids = data.items(db, data.source(db), data.entries(n))
+    for item_id in ids if copied else []:
+        article(db, item_id)
+    return ids
 
 
 # --- how long a copy is kept -----------------------------------------------------------------
@@ -208,7 +211,7 @@ def gauge(client):
 
 def test_a_saved_article_is_sent_once_with_its_address_and_title_only(on, there):
     client, db, token = on
-    (item_id,) = stories(db, 1)
+    (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
     assert not there.calls  # the save itself asks nothing
     archive.run(db, token)
@@ -228,10 +231,12 @@ def test_a_saved_article_is_sent_once_with_its_address_and_title_only(on, there)
     assert there.calls == ["import/url/exists", "raindrop"]
 
 
-@pytest.mark.parametrize("down", [503, 429, 401, net.GaveUp("POST api.raindrop.io: timed out")])
+@pytest.mark.parametrize(
+    "down", [503, 429, 401, 404, net.GaveUp("POST api.raindrop.io: timed out")]
+)
 def test_a_save_waits_while_the_archive_is_down(on, there, caplog, down):
     client, db, token = on
-    first, second = stories(db, 2)
+    first, second = stories(db, 2, copied=True)
     there.say = down
     save(client, first)
     save(client, second)
@@ -247,7 +252,7 @@ def test_a_save_waits_while_the_archive_is_down(on, there, caplog, down):
 
 def test_an_answer_that_was_lost_makes_no_second_copy(on, there):
     client, db, token = on
-    (item_id,) = stories(db, 1)
+    (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
     there.lose = True
     archive.run(db, token)
@@ -258,7 +263,7 @@ def test_an_answer_that_was_lost_makes_no_second_copy(on, there):
 
 def test_an_address_the_archive_refuses_is_left_out_and_holds_up_nothing(on, there):
     client, db, token = on
-    first, second = stories(db, 2)
+    first, second = stories(db, 2, copied=True)
     save(client, first)
     there.say = 400
     archive.run(db, token)
@@ -271,7 +276,7 @@ def test_an_address_the_archive_refuses_is_left_out_and_holds_up_nothing(on, the
 
 def test_an_article_unsaved_before_it_is_sent_is_not_sent(on, there):
     client, db, token = on
-    (item_id,) = stories(db, 1)
+    (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
     save(client, item_id, False)
     archive.run(db, token)
@@ -280,17 +285,47 @@ def test_an_article_unsaved_before_it_is_sent_is_not_sent(on, there):
 
 def test_with_no_token_nothing_is_queued_or_sent(made, there):
     client, db, s = made
-    (item_id,) = stories(db, 1)
+    (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
     archive.run(db, s.archive_token)
     assert not sends(db) and not there.calls and gauge(client) == 0
 
 
-def test_a_reddit_story_is_sent_by_the_article_it_links_to(on, there):
+def test_a_reddit_story_waits_for_its_copy_and_is_sent_by_the_article_it_links_to(on, there):
     client, db, token = on
     (item_id,) = stories(db, 1)
-    article(db, item_id)
-    db.run("UPDATE article_copies SET url = 'https://news.example/linked'")
     save(client, item_id)
     archive.run(db, token)
+    assert not there.calls and gauge(client) > 0
+    article(db, item_id)
+    db.run("UPDATE article_copies SET url = 'https://news.example/linked'")
+    archive.run(db, token)
     assert there.held[0]["link"] == "https://news.example/linked"
+
+
+def test_an_article_unsaved_while_others_are_sent_is_not_sent(on, there, monkeypatch):
+    client, db, token = on
+    first, second = stories(db, 2, copied=True)
+    save(client, first)
+    save(client, second)
+
+    def meanwhile(*args, **kw):
+        if db.one("SELECT 1 FROM archive_sends WHERE item_id = ?", second):
+            save(client, second, False)
+        return there(*args, **kw)
+
+    monkeypatch.setattr(net, "request", meanwhile)
+    archive.run(db, token)
+    assert len(there.held) == 1 and [r["item_id"] for r in sends(db)] == [first]
+
+
+def test_a_database_from_before_this_gains_the_tables_and_keeps_its_copies(db):
+    from briefing.db import open_db
+
+    (item_id,) = stories(db, 1, copied=True)
+    with db.tx() as c:
+        for table in ("fk_bookmarks", "fk_retention", "archive_sends"):
+            c.execute(f"DROP TABLE {table}")
+    again = open_db(db.path)
+    assert held(again) == [item_id] and not bookmarks.saved(again, [item_id])
+    assert not sends(again)

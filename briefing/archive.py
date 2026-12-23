@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 API = "https://api.raindrop.io/rest/v1"
 TAG = "briefing"
 BATCH = 20  # saves a pass: two calls each, and the service takes 120 calls a minute
-REFUSED = (400, 404, 413, 422)  # about this address; any other failure is the service's
+REFUSED = (400, 413, 422)  # about this address; any other failure is the service's
 
 
 class Refused(Exception):
@@ -35,11 +35,8 @@ def queue(c: sqlite3.Connection, key: str, saved: bool) -> None:
         c.execute("DELETE FROM archive_sends WHERE item_id = ? AND sent IS NULL", (key,))
         return
     c.execute(
-        "INSERT INTO archive_sends (item_id, url, title, queued)"
-        " SELECT i.id, coalesce(nullif(a.url, ''), i.url), i.title, ?"
-        " FROM items i LEFT JOIN article_copies a ON a.item_id = i.id WHERE i.id = ?"
-        " ON CONFLICT (item_id) DO NOTHING",
-        (runs.now(), key),
+        "INSERT INTO archive_sends (item_id, queued) VALUES (?, ?) ON CONFLICT (item_id) DO NOTHING",
+        (key, runs.now()),
     )
 
 
@@ -82,14 +79,22 @@ def _send(token: str, url: str, title: str) -> str:
 
 def run(db: DB, token: str) -> None:
     """Send what waits, the least tried first. The first failure that is the service's ends the
-    pass: the rest wait for the next one."""
+    pass: the rest wait for the next one. A story waits for its copy too, which says what article
+    a Reddit post links to."""
     waiting = db.all(
-        "SELECT * FROM archive_sends WHERE sent IS NULL AND refused = 0"
-        " ORDER BY tries, queued LIMIT ?",
+        "SELECT item_id FROM archive_sends WHERE sent IS NULL AND refused = 0"
+        " AND item_id IN (SELECT item_id FROM article_copies) ORDER BY tries, queued LIMIT ?",
         BATCH,
     )
-    for row in waiting if token else []:
-        item = row["item_id"]
+    for (item,) in waiting if token else []:
+        row = db.one(  # now, since it may have been unsaved while the others were sent
+            "SELECT coalesce(nullif(a.url, ''), i.url) AS url, i.title FROM archive_sends q"
+            " JOIN items i ON i.id = q.item_id JOIN article_copies a ON a.item_id = q.item_id"
+            " WHERE q.item_id = ?",
+            item,
+        )
+        if row is None:
+            continue
         try:
             found = _send(token, row["url"], row["title"])
         except Refused as e:

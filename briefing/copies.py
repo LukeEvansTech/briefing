@@ -300,7 +300,7 @@ def listed(db: DB, keys: list[str]) -> list[dict[str, Any]]:
         "SELECT i.id, i.title, s.title AS source, i.image IS NOT NULL AS own,"
         " (SELECT name FROM article_pictures WHERE item_id = i.id ORDER BY rowid LIMIT 1) AS name"
         " FROM items i JOIN sources s ON s.id = i.source_id"
-        " WHERE CAST(i.id AS TEXT) IN (SELECT value FROM json_each(?))",
+        " WHERE i.id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))",
         json.dumps(keys),
     )
     return [
@@ -340,7 +340,7 @@ class Copier:
     def open_saved(self) -> None:
         """Start a copy of each saved story that has none: one saved after its copy had gone."""
         for item in self.db.all(
-            ITEM.partition(" WHERE ")[0] + " JOIN fk_bookmarks b ON b.key = CAST(i.id AS TEXT)"
+            ITEM.partition(" WHERE ")[0] + " JOIN fk_bookmarks b ON i.id = CAST(b.key AS INTEGER)"
             " WHERE b.saved = 1 AND i.id NOT IN (SELECT item_id FROM article_copies)"
         ):
             self.open(item)
