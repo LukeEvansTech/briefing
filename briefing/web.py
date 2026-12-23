@@ -428,7 +428,6 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
                 "SELECT COUNT(*) AS n FROM sources WHERE enabled = 1 AND fail_count > 0"
             )["n"],
             "items_total": db.one("SELECT COUNT(*) AS n FROM items")["n"],
-            "model_spend_usd_total": float(db.get("model_spend", 0.0)),
         }
 
     metrics.mount(
@@ -464,6 +463,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         noun="fetch",
         doing="Fetching",
         plural="fetches",
+        common=s.common,  # a crash the phone app reports is told
     )
     phone.mount(app, db)
     pages.errors(app, tpl, version=s.common.version)

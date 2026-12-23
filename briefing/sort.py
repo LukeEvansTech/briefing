@@ -207,5 +207,4 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
         sorted_n += len(verdicts)
         if len(verdicts) < len(batch):
             failed += 1  # the rest are asked again next time
-    store.add_spend(db, getattr(model.usage, "cost", 0.0))
     return sorted_n, failed

@@ -295,14 +295,6 @@ def test_an_add_that_loses_a_race_says_already_listed(db):
         raise AssertionError("a second copy was accepted")
 
 
-def test_spend_adds_up(db):
-    from briefing.db import add_spend
-
-    add_spend(db, 1.25)
-    add_spend(db, 0.5)
-    assert db.get("model_spend", 0.0) == 1.75
-
-
 def test_a_feed_that_needs_a_sign_in_is_refused_and_never_echoed(made):
     c, db, _ = made
     form = {"kind": "rss", "url": "https://user:hunter2@news.example/rss", "section": "other"}
