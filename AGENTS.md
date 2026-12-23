@@ -10,7 +10,9 @@ file holds what the code does not say.
   summaries of what the mail shows, then the mail (`letter.py`, template `templates/mail.html`),
   then the pictures of the day's articles. Article copies: `reader.py` turns a page or a Reddit
   post into blocks, `copies.py` stores them with their pictures and summary and makes the copy of
-  any other story when it is first opened. Votes and what they teach: `votes.py`. Sources and
+  any other story when it is first opened. Saved articles: `fieldkit.bookmarks` owns the flag and
+  its page, `copies.expire` deletes old copies that are not saved, and `archive.py` sends the
+  saved to raindrop.io from a queue the save fills. Votes and what they teach: `votes.py`. Sources and
   the seed file: `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`;
   the phone app's JSON (today's edition, an article and the vote, under `/api/v1`): `phone.py`.
   The development model is in `models.py`. The scheduler, run ledgers, guard, page macros, Runs page, mail frame and metrics
@@ -18,7 +20,8 @@ file holds what the code does not say.
 - Words: Source, Item (one entry a source carried), Story (items about the same event, one
   `story` key), Edition (a day's ranking and mail), Pick, Lead (the top pick), Kit (what the
   owner runs), Customer technology, Copy (a story's article as kept here: its blocks, pictures
-  and summary). Runs are Fetches (`/runs`) and Editions (`/runs/editions`).
+  and summary), Saved article (one the owner keeps: never "saved edition", which is a mail kept as
+  it was sent). Runs are Fetches (`/runs`) and Editions (`/runs/editions`).
 - Before pushing:
   `uv run --no-project --with-requirements requirements.txt --with-requirements requirements-dev.txt python -m pytest -q`,
   then black, isort, flake8, pylint, ruff and mypy on every changed file, with the configs in
@@ -67,6 +70,11 @@ file holds what the code does not say.
   text only. A page that cannot be read shows the feed's text, says the article was not available
   and has no summary. A copy that fails never fails the edition or its mail, and a failure never
   replaces an article already kept.
+- **A saved article stays as it was saved.** `copies.keep` looks at the flag in the transaction
+  that writes, retention leaves it alone, and a source with one is not removed.
+- **A save never waits for the archive.** Its queue row is written with the flag; the calls are a
+  scheduled pass that asks whether the address is there before every try. The token and the
+  service's words are never logged.
 - **A failed model call is a failed batch.** An empty, cut-off or unparsable answer is never
   cached and never written; the items wait for the next run. A failed ranking leaves no
   half-built day.

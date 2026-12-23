@@ -47,6 +47,7 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     reddit_id: str = ""
     reddit_secret: str = field(default="", repr=False)
     reddit_refresh: str = field(default="", repr=False)
+    archive_token: str = field(default="", repr=False)  # opens a whole account: never log it
     fake_llm: bool = False  # a test double answers every model call; never in production
 
     @property
@@ -80,6 +81,7 @@ def load() -> Settings:
         reddit_id=env_str("REDDIT_CLIENT_ID"),
         reddit_secret=env_str("REDDIT_CLIENT_SECRET"),
         reddit_refresh=env_str("REDDIT_REFRESH_TOKEN"),
+        archive_token=env_str("BRIEFING_ARCHIVE_TOKEN"),
         fake_llm=fake,
     )
     net.set_agent(f"briefing/{common.version} (+https://github.com/LukeEvansTech/briefing)")

@@ -31,7 +31,12 @@ items up and down.
   know), a button to the original, and the article's own text and pictures. The edition keeps a
   copy of every story it shows; any other story's is made when it is first opened. A Reddit
   story's article is the post itself, or the page it links to when the post is only a link. When a
-  page cannot be read (a paywall, a block), the page says so and shows the feed's text.
+  page cannot be read (a paywall, a block), the page says so and shows the feed's text. A copy is
+  deleted 14 days after it was made.
+- **Saved articles** (`/saved`): Save on an article keeps its copy, as it is at that moment, until
+  it is unsaved. With `BRIEFING_ARCHIVE_TOKEN` its address and title also go to raindrop.io, within
+  five minutes of the save, or when the service next answers. Unsaving leaves that copy there.
+  An article saved while no token is set is not sent later.
 - **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
   (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,
   Profile (profile, kit and customer texts, and what the votes taught) and Runs.
@@ -85,11 +90,13 @@ To look at the pages with invented data and no network:
 | `BRIEFING_SMTP_HOST`, `BRIEFING_SMTP_PORT`                         | `25`            | Mail relay                                                                                                   |
 | `BRIEFING_MAIL_FROM`, `BRIEFING_MAIL_TO`                           |                 | Mail sender and recipient (mail needs both and the public URL)                                               |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_REFRESH_TOKEN` |                 | Reddit API; without them Reddit sources are skipped                                                          |
+| `BRIEFING_ARCHIVE_TOKEN`                                           |                 | A raindrop.io token: saved articles are sent there too. It opens the whole account                           |
 | `BRIEFING_FAKE_LLM`                                                | off             | Development only: both models answer from the data alone. Refused unless the version ends in `-dev`          |
 | `APP_VERSION`                                                      | `0.0.0-dev`     | Set by the image build                                                                                       |
 
 Metrics at `/metrics`: `briefing_last_fetch_success_timestamp_seconds`,
 `briefing_last_edition_success_timestamp_seconds`, `briefing_sources_failing`,
-`briefing_items_total`, and the `fieldkit_*` ones every app shares, what each model has cost
+`briefing_items_total`, `briefing_archive_oldest_unsent_timestamp_seconds` (when the oldest saved
+article still to be sent to the archive was saved, 0 for none), and the `fieldkit_*` ones every app shares, what each model has cost
 (`fieldkit_model_spend_usd_total`) among them. `/api/v1/status` and `/api/v1/runs` describe the
 fetches.
