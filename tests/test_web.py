@@ -9,7 +9,7 @@ from pathlib import Path
 
 from briefing import copies, edition, letter, reader, sources, view, votes
 from briefing.db import EDITION, FETCH
-from fieldkit import verdict
+from fieldkit import bookmarks, verdict
 
 from . import data
 from .conftest import HOST
@@ -613,6 +613,10 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
     unread = c.get(f"/api/v1/items/{ids[1]}/article")  # its page gave nothing
     today = c.get("/api/v1/today")
     lead = today.json()["groups"][0]["items"][0]
+    db.run("UPDATE article_copies SET fetched = '2026-12-12 06:00:00'")  # it is in the version
+    db.run("UPDATE days SET built_at = '2026-12-12T06:00:00Z'")
+    bookmarks.put(db, ids[1], True, at="2026-12-12T07:00:00Z")
+    recent = c.get("/api/v1/recent")
     voted = c.put(
         f"/api/v1/items/{lead['id']}/vote",
         json={"vote": "down", "reason": "thin", "seen": lead["version"]},
@@ -640,6 +644,7 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
         ("today", today),
         ("article", article),
         ("unread", unread),
+        ("recent", recent),
         ("voted", voted),
         ("email", email),
         ("removed", removed),
@@ -653,6 +658,58 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
             path.write_text(text, encoding="utf-8")
         # compared as values: the files are laid out by the formatter
         assert json.loads(text) == json.loads(path.read_text(encoding="utf-8")), name
+
+
+def test_a_vote_sent_late_says_what_is_wanted_and_can_be_sent_twice(made):
+    c, db, s = made
+    _, ids = built(db, s)
+    item = c.get("/api/v1/today").json()["groups"][0]["items"][0]
+
+    def rate(vote, reasons=(), seen=item["version"], item_id=item["id"]):
+        body = {"vote": vote, "reasons": list(reasons), "seen": seen}
+        return c.put(f"/api/v1/items/{item_id}/rating", json=body, headers=ORIGIN)
+
+    down = rate(-1, ["thin", "repeat"])
+    assert down.status_code == 200
+    assert (down.json()["vote"], down.json()["reasons"]) == (-1, ["thin", "repeat"])
+    again = rate(-1, ["repeat", "thin"])  # its first answer was lost: the version is an old one
+    assert again.status_code == 200 and again.json()["version"] == down.json()["version"]
+    stale = rate(1)
+    assert stale.status_code == 409 and "changed" in stale.json()["error"]
+    cleared = rate(0, seen=down.json()["version"])
+    assert cleared.json()["vote"] == 0 and cleared.json()["reasons"] == []
+    assert rate(1, item_id=999999).status_code == 404
+    for bad in (rate(2), rate(True), rate(1, ["thin"]), rate(-1, ["<b>"]), rate(-1, seen="1")):
+        assert bad.status_code == 422
+    assert len(ids) == 3
+
+
+def test_what_to_keep_offline_follows_the_editions_the_copies_and_the_saved(made):
+    c, db, s = made
+    _, ids = built(db, s)
+
+    def recent():
+        got = c.get("/api/v1/recent").json()
+        return got["editions"], *(
+            {r["id"]: r["version"] for r in got[k]} for k in ("articles", "saved")
+        )
+
+    (edition_,), articles, saved = recent()
+    assert set(articles) == set(ids) and not saved
+    assert edition_["lead"] == db.one("SELECT title FROM items WHERE lead = 1")["title"]
+    votes.vote(db, ids[0], "good", 1)
+    bookmarks.put(db, ids[1], True)
+    db.run("UPDATE article_copies SET brief = '{}' WHERE item_id = ?", ids[0])
+    db.run("DELETE FROM article_copies WHERE item_id = ?", ids[2])
+    (voted,), now, saved = recent()
+    assert voted["version"] != edition_["version"]
+    assert set(now) == {ids[0]} and now[ids[0]] != articles[ids[0]]
+    assert saved == {ids[1]: articles[ids[1]]}
+    db.run("DELETE FROM article_copies")  # saved, and its copy is still to be made again
+    assert recent()[1:] == ({}, {ids[1]: ""})
+    db.run("UPDATE items SET day = '2020-01-01'")
+    db.run("UPDATE days SET day = '2020-01-01'")
+    assert recent()[0] == []
 
 
 def test_a_sent_mail_is_in_the_notification_history(made):

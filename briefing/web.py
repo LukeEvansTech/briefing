@@ -514,7 +514,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         plural="fetches",
         common=s.common,  # a crash the phone app reports is told
     )
-    phone.mount(app, db, copier)
+    phone.mount(app, db, copier, tz)
     pages.errors(app, tpl, version=s.common.version)
 
     if start_scheduler and s.scheduler:

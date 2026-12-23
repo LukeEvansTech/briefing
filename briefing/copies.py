@@ -294,6 +294,23 @@ def expire(db: DB, dry: bool = False, now: dt.datetime | None = None) -> retenti
     )
 
 
+def kept(db: DB, saved: bool) -> list[dict[str, Any]]:
+    """What a phone keeps for reading with no signal: the ID of every saved article, or of every
+    other copy here, and a version that changes when what it would read does."""
+    rows = db.all(
+        "SELECT i.id, a.fetched || ' ' || length(a.blocks) || ' ' || (a.brief IS NOT NULL) AS v"
+        + (
+            " FROM fk_bookmarks b JOIN items i ON i.id = CAST(b.key AS INTEGER)"
+            " LEFT JOIN article_copies a ON a.item_id = i.id WHERE b.saved = 1"
+            if saved
+            else " FROM article_copies a JOIN items i ON i.id = a.item_id WHERE CAST(i.id AS TEXT)"
+            " NOT IN (SELECT key FROM fk_bookmarks WHERE saved = 1)"
+        )
+        + " ORDER BY i.id DESC"
+    )
+    return [{"id": r["id"], "version": r["v"] or ""} for r in rows]
+
+
 def listed(db: DB, keys: list[str]) -> list[dict[str, Any]]:
     """The stories of these bookmark keys, as the list of saved articles shows them."""
     rows = db.all(
