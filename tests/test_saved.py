@@ -5,10 +5,10 @@ import datetime as dt
 import json
 
 import pytest
-from briefing import archive, copies, sources
+from briefing import copies, sources
 from briefing.feeds import Page
 from fastapi.testclient import TestClient
-from fieldkit import bookmarks, net, runs
+from fieldkit import archive, bookmarks, net, runs
 
 from . import data
 from .conftest import HOST
@@ -179,6 +179,7 @@ class Archive:
 def there(monkeypatch):
     service = Archive()
     monkeypatch.setattr(net, "request", service)
+    monkeypatch.setattr(archive, "PAUSE", 0)
     return service
 
 
@@ -201,7 +202,12 @@ def save(client, item_id, saved=True):
 
 
 def sends(db):
-    return [dict(r) for r in db.all("SELECT * FROM archive_sends ORDER BY item_id")]
+    return [dict(r) for r in db.all("SELECT * FROM fk_archive ORDER BY key")]
+
+
+def run(db, token):
+    """The pass the app schedules."""
+    archive.run(db, token, "briefing", lambda key: copies.page(db, key))
 
 
 def gauge(client):
@@ -214,7 +220,7 @@ def test_a_saved_article_is_sent_once_with_its_address_and_title_only(on, there)
     (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
     assert not there.calls  # the save itself asks nothing
-    archive.run(db, token)
+    run(db, token)
     item = db.one("SELECT url, title FROM items")
     (sent,) = there.held
     assert sent == {
@@ -224,10 +230,10 @@ def test_a_saved_article_is_sent_once_with_its_address_and_title_only(on, there)
         "pleaseParse": {},
     }
     assert sends(db)[0]["archive_id"] == "0" and sends(db)[0]["sent"]
-    archive.run(db, token)
+    run(db, token)
     save(client, item_id, False)  # the archive keeps its copy
     save(client, item_id)
-    archive.run(db, token)
+    run(db, token)
     assert there.calls == ["import/url/exists", "raindrop"]
 
 
@@ -240,13 +246,13 @@ def test_a_save_waits_while_the_archive_is_down(on, there, caplog, down):
     there.say = down
     save(client, first)
     save(client, second)
-    archive.run(db, token)
-    assert len(there.calls) == 1  # one failure ends the pass
+    run(db, token)
+    assert len(there.calls) == 2  # each is tried once a pass
     assert gauge(client) == archive.oldest(db) > 0
     assert (str(down) if isinstance(down, int) else "GaveUp") in caplog.text
     assert "their words" not in caplog.text and token not in caplog.text
     there.say = None
-    archive.run(db, token)
+    run(db, token)
     assert len(there.held) == 2 and gauge(client) == 0
 
 
@@ -255,9 +261,9 @@ def test_an_answer_that_was_lost_makes_no_second_copy(on, there):
     (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
     there.lose = True
-    archive.run(db, token)
+    run(db, token)
     assert len(there.held) == 1 and not sends(db)[0]["sent"]
-    archive.run(db, token)
+    run(db, token)
     assert len(there.held) == 1 and sends(db)[0]["archive_id"] == "0"
 
 
@@ -266,11 +272,11 @@ def test_an_address_the_archive_refuses_is_left_out_and_holds_up_nothing(on, the
     first, second = stories(db, 2, copied=True)
     save(client, first)
     there.say = 400
-    archive.run(db, token)
+    run(db, token)
     assert sends(db)[0]["refused"] and archive.oldest(db) == 0
     there.say = None
     save(client, second)
-    archive.run(db, token)
+    run(db, token)
     assert len(there.held) == 1
 
 
@@ -279,7 +285,7 @@ def test_an_article_unsaved_before_it_is_sent_is_not_sent(on, there):
     (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
     save(client, item_id, False)
-    archive.run(db, token)
+    run(db, token)
     assert not there.calls and not sends(db)
 
 
@@ -287,7 +293,7 @@ def test_with_no_token_nothing_is_queued_or_sent(made, there):
     client, db, s = made
     (item_id,) = stories(db, 1, copied=True)
     save(client, item_id)
-    archive.run(db, s.archive_token)
+    run(db, s.archive_token)
     assert not sends(db) and not there.calls and gauge(client) == 0
 
 
@@ -295,11 +301,11 @@ def test_a_reddit_story_waits_for_its_copy_and_is_sent_by_the_article_it_links_t
     client, db, token = on
     (item_id,) = stories(db, 1)
     save(client, item_id)
-    archive.run(db, token)
+    run(db, token)
     assert not there.calls and gauge(client) > 0
     article(db, item_id)
     db.run("UPDATE article_copies SET url = 'https://news.example/linked'")
-    archive.run(db, token)
+    run(db, token)
     assert there.held[0]["link"] == "https://news.example/linked"
 
 
@@ -310,13 +316,13 @@ def test_an_article_unsaved_while_others_are_sent_is_not_sent(on, there, monkeyp
     save(client, second)
 
     def meanwhile(*args, **kw):
-        if db.one("SELECT 1 FROM archive_sends WHERE item_id = ?", second):
+        if db.one("SELECT 1 FROM fk_archive WHERE key = ?", str(second)):
             save(client, second, False)
         return there(*args, **kw)
 
     monkeypatch.setattr(net, "request", meanwhile)
-    archive.run(db, token)
-    assert len(there.held) == 1 and [r["item_id"] for r in sends(db)] == [first]
+    run(db, token)
+    assert len(there.held) == 1 and [r["key"] for r in sends(db)] == [str(first)]
 
 
 def test_a_database_from_before_this_gains_the_tables_and_keeps_its_copies(db):
@@ -324,8 +330,31 @@ def test_a_database_from_before_this_gains_the_tables_and_keeps_its_copies(db):
 
     (item_id,) = stories(db, 1, copied=True)
     with db.tx() as c:
-        for table in ("fk_bookmarks", "fk_retention", "archive_sends"):
+        for table in ("fk_bookmarks", "fk_retention", "fk_archive"):
             c.execute(f"DROP TABLE {table}")
     again = open_db(db.path)
     assert held(again) == [item_id] and not bookmarks.saved(again, [item_id])
     assert not sends(again)
+
+
+def test_the_queue_of_0_28_moves_to_the_shared_table(db, there):
+    from briefing.db import open_db
+
+    first, second = stories(db, 2, copied=True)
+    with db.tx() as c:
+        c.execute(
+            "CREATE TABLE archive_sends (item_id INTEGER PRIMARY KEY REFERENCES items(id)"
+            " ON DELETE CASCADE, queued TEXT NOT NULL, sent TEXT, archive_id TEXT,"
+            " refused INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0)"
+        )
+        at = "2026-01-02 07:00:00"
+        c.execute("INSERT INTO archive_sends VALUES (?, ?, ?, '77', 0, 0)", (first, at, at))
+        c.execute("INSERT INTO archive_sends VALUES (?, ?, NULL, NULL, 0, 3)", (second, at))
+    again = open_db(db.path)
+    assert [(r["key"], r["archive_id"], r["tries"]) for r in sends(again)] == [
+        (str(first), "77", 0),
+        (str(second), None, 3),
+    ]
+    assert not again.all("SELECT 1 FROM sqlite_master WHERE name = 'archive_sends'")
+    run(open_db(db.path), "invented-" + "token")
+    assert len(there.held) == 1

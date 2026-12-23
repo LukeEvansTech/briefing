@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from fieldkit import bookmarks, editions, llm_cache, retention, runs
+from fieldkit import archive, bookmarks, editions, llm_cache, retention, runs
 from fieldkit.db import DB, add_column
 
 FETCH = runs.Ledger(prefix="fetch_")
@@ -30,6 +30,7 @@ LIBRARY = (
     + editions.SCHEMA
     + bookmarks.SCHEMA
     + retention.SCHEMA
+    + archive.SCHEMA
 )
 SCHEMA = LIBRARY + """
 CREATE TABLE IF NOT EXISTS sources (
@@ -103,14 +104,6 @@ CREATE TABLE IF NOT EXISTS article_pictures (
     jpeg BLOB NOT NULL,
     PRIMARY KEY (item_id, name)
 );
-CREATE TABLE IF NOT EXISTS archive_sends (   -- saved articles for the archive (archive.py)
-    item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-    queued TEXT NOT NULL,
-    sent TEXT,                      -- NULL while it waits
-    archive_id TEXT,
-    refused INTEGER NOT NULL DEFAULT 0,  -- the archive will never take it
-    tries INTEGER NOT NULL DEFAULT 0
-);
 CREATE TABLE IF NOT EXISTS days (
     day TEXT PRIMARY KEY,
     built_at TEXT NOT NULL,
@@ -148,6 +141,15 @@ def migrate(c: sqlite3.Connection) -> None:
         "UPDATE items SET reasons = replace(reasons, 'off topic', 'not interested')"
         " WHERE reasons LIKE '%off topic%'"
     )
+    # the archive's queue was this app's own table in 0.28
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name = 'archive_sends'").fetchone():
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
+        c.execute(
+            "INSERT OR IGNORE INTO fk_archive (key, queued, sent, archive_id, refused, tries)"
+            " SELECT item_id, queued, sent, archive_id, refused, tries FROM archive_sends"
+        )
+        c.execute("DROP TABLE archive_sends")
     for name in TEXTS:
         c.execute(
             "INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)",
