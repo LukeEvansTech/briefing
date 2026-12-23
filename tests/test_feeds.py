@@ -135,6 +135,23 @@ def test_feeds_are_read_together_and_stored_in_their_own_order(settings, db):
     ]
 
 
+def test_a_fetch_reads_no_more_than_four_feeds_ahead_of_the_one_it_stores(settings, db):
+    s = settings()
+    for n in range(12):
+        data.source(db, f"Feed {n}", f"https://f{n}.example/feed")
+    begun, ahead = [], []
+
+    class Counting:
+        def read(self, src):
+            begun.append(src["id"])
+            stored = db.one("SELECT COUNT(*) AS n FROM fetch_run_sources")["n"]
+            ahead.append(len(begun) - stored)
+            return data.entries(1, prefix=f"S{src['id']}"), None, None
+
+    fetch.run(db, s, reader=Counting())
+    assert len(begun) == 12 and max(ahead) <= fetch.AT_ONCE
+
+
 def test_partial_when_one_of_two_fails(settings, db):
     s = settings()
     data.source(db)
