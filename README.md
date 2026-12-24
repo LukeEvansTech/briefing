@@ -26,7 +26,7 @@ items up and down.
   scored 40 or more first, then the rest by score, at most 5 a section), summarises each
   from its article (or the feed text when the page cannot be read), keeps the picture the
   page names for itself, and mails the day, under one "Open in Briefing" button: the lead story,
-  For your customers, Affects your kit, then the picks by section and a link to the day page.
+  For your customers, Affects your kit, then the picks by section and a count of the rest.
 - **Article pages**: a story opens here, with a summary (the main points, why it matters, what to
   know), a button to the original, and the article's own text and pictures. The edition keeps a
   copy of every story it shows; any other story's is made when it is first opened. A Reddit

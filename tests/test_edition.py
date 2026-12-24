@@ -227,7 +227,7 @@ def test_mail_order_and_links(settings, db):
     links = set(__import__("re").findall(r'href="([^"]+)"', html))
     stored = {r["url"] for r in db.all("SELECT url FROM items")}
     button = f"https://briefing.example.test/open?to=%2F%3Fday%3D{day}&amp;phone=days%2F{day}"
-    assert links <= stored | {f"https://briefing.example.test/days/{day}", button}
+    assert links <= stored | {button}
     assert html.count(button) == 1 and "Open in Briefing" in html
     assert html.index(button) < html.index("Lead story")  # the button comes first
     # what the mail left out is said; how the sources did is not

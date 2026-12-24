@@ -1,7 +1,7 @@
 """The day as the mail and the Today page show it, and the mail itself.
 
 Order: the lead story; "For your customers"; "Affects your kit" (when any); the picks by
-section in the fixed order; a link to the day page with a count of everything else. Every link
+section in the fixed order; a count of everything else. Every link
 is an item's own stored address or a page of this app: nothing a model wrote is ever a link.
 """
 
@@ -346,7 +346,6 @@ def render(
         "photos": photos,
         "subject": subject,
         "date": f"{when:%a} {when.day} {when:%b %Y}",
-        "day_link": s.common.link(f"/days/{page['day']}"),
         "open_link": mail.open_link(s.common, here, phone),
     }
     # The key belongs to the saved selection. A day can be rebuilt after this send.
@@ -372,7 +371,7 @@ def render(
         lines.append(label)
         lines += [f"- {i['title']}  {i['url']}" for i in members]
         lines.append("")
-    lines.append(f"{page['rest']} more on the day page: {ctx['day_link']}")
+    lines.append(f"{page['rest']} more on the day page.")
     return subject, html, "\n".join(lines)
 
 
