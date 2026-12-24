@@ -36,7 +36,7 @@ items up and down.
 - **Saved articles** (`/saved`): Save on an article keeps its copy, as it is at that moment, until
   it is unsaved. With `BRIEFING_ARCHIVE_TOKEN` its address and title also go to raindrop.io, within
   five minutes of the save, or when the service next answers. Unsaving leaves that copy there.
-  An article saved while no token is set is not sent later.
+  An article saved while no token is set is sent once there is one.
 - **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
   (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,
   Profile (profile, kit and customer texts, and what the votes taught) and Runs.

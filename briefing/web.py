@@ -535,6 +535,8 @@ def start_jobs(db: DB, s: Settings, copier: copies.Copier) -> None:
 
     def saved_pass() -> None:
         copier.open_saved()
+        if s.archive_token:
+            copies.queue_saved(db)
         archive.run(db, s.archive_token, APP, lambda key: copies.page(db, key))
 
     scheduler.start("*/5 * * * *", tz, saved_pass, "saved articles")

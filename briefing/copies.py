@@ -21,7 +21,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, NamedTuple
 
-from fieldkit import api, bookmarks, net, retention, runs
+from fieldkit import api, archive, bookmarks, net, retention, runs
 from fieldkit.db import DB
 from PIL import Image, ImageOps
 
@@ -338,6 +338,17 @@ def kept(db: DB, saved: bool) -> list[dict[str, Any]]:
         + " ORDER BY 1 DESC"
     )
     return [{"id": r["id"], "version": r["v"] or ""} for r in rows]
+
+
+def queue_saved(db: DB) -> None:
+    """Queue for the archive every saved article it has never been given: one saved while there
+    was no token. One already queued, sent or refused is left as it is."""
+    with store.write(db) as c:
+        for (key,) in c.execute(
+            "SELECT key FROM fk_bookmarks WHERE saved = 1"
+            " AND key NOT IN (SELECT key FROM fk_archive) ORDER BY at, key"
+        ).fetchall():
+            archive.queue(c, key)
 
 
 def listed(db: DB, keys: list[str]) -> list[dict[str, Any]]:
