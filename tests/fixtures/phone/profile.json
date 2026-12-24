@@ -1,0 +1,139 @@
+{
+  "texts": [
+    {
+      "name": "profile",
+      "label": "Profile",
+      "help": "Who you are and what you need to know, in your own words. The ranking model reads it every morning.",
+      "form": {
+        "title": "Profile",
+        "groups": [
+          {
+            "title": null,
+            "note": null,
+            "fields": [
+              {
+                "name": "value",
+                "label": "Profile",
+                "kind": "long",
+                "value": "",
+                "required": false,
+                "help": "Who you are and what you need to know, in your own words. The ranking model reads it every morning."
+              }
+            ]
+          }
+        ],
+        "submit_label": "Save",
+        "seen": "1"
+      }
+    },
+    {
+      "name": "kit",
+      "label": "Kit",
+      "help": "One product or version per line: what you run. An item about one of these goes under Affects your kit.",
+      "form": {
+        "title": "Kit",
+        "groups": [
+          {
+            "title": null,
+            "note": null,
+            "fields": [
+              {
+                "name": "value",
+                "label": "Kit",
+                "kind": "long",
+                "value": "",
+                "required": false,
+                "help": "One product or version per line: what you run. An item about one of these goes under Affects your kit."
+              }
+            ]
+          }
+        ],
+        "submit_label": "Save",
+        "seen": "1"
+      }
+    },
+    {
+      "name": "customer",
+      "label": "Customer technology",
+      "help": "One technology per line that your customers run. Changes to these go under For your customers.",
+      "form": {
+        "title": "Customer technology",
+        "groups": [
+          {
+            "title": null,
+            "note": null,
+            "fields": [
+              {
+                "name": "value",
+                "label": "Customer technology",
+                "kind": "long",
+                "value": "",
+                "required": false,
+                "help": "One technology per line that your customers run. Changes to these go under For your customers."
+              }
+            ]
+          }
+        ],
+        "submit_label": "Save",
+        "seen": "1"
+      }
+    }
+  ],
+  "learned": [
+    {
+      "title": "Sources liked most",
+      "rows": [
+        {
+          "label": "Example News",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "title": "Sections",
+      "rows": [
+        {
+          "label": "AI and coding agents",
+          "value": "0"
+        },
+        {
+          "label": "Collecting",
+          "value": "0"
+        },
+        {
+          "label": "Everything else",
+          "value": "0"
+        },
+        {
+          "label": "Film, TV and anime",
+          "value": "0"
+        },
+        {
+          "label": "Hardware, networking and Apple",
+          "value": "0"
+        },
+        {
+          "label": "Home Assistant and 3D printing",
+          "value": "0"
+        },
+        {
+          "label": "Microsoft 365, Intune and Azure",
+          "value": "0"
+        },
+        {
+          "label": "Retro gaming",
+          "value": "0"
+        },
+        {
+          "label": "Security",
+          "value": "0"
+        },
+        {
+          "label": "Self-hosted, Kubernetes and homelab",
+          "value": "0"
+        }
+      ]
+    }
+  ],
+  "votes": []
+}

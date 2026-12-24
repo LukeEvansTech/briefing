@@ -32,7 +32,7 @@ from fieldkit.db import DB
 
 from . import copies
 from . import db as store
-from . import edition, fetch, letter, phone, sources, view, votes
+from . import edition, fetch, letter, phone, phone_setup, sources, view, votes
 from .config import SECTIONS, Settings
 from .db import EDITION, EDITION_LOCK, FETCH, FETCH_LOCK, open_db
 
@@ -328,7 +328,9 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     @app.get("/profile", response_class=HTMLResponse)
     def profile(request: Request):
         texts = {n: store.text(db, n) for n in store.TEXTS}
-        return page(request, "profile.html", "profile", texts=texts, **view.learned(db))
+        return page(
+            request, "profile.html", "profile", words=view.TEXTS, texts=texts, **view.learned(db)
+        )
 
     @app.post("/profile/{name}")
     def save_profile(name: str, value: str = Form(""), version: int = Form(...)):
@@ -518,6 +520,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         common=s.common,  # a crash the phone app reports is told
     )
     phone.mount(app, db, copier, tz)
+    phone_setup.mount(app, db, check_source, reddit_ok)
     pages.errors(app, tpl, version=s.common.version)
 
     if start_scheduler and s.scheduler:
