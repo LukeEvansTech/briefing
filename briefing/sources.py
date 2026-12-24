@@ -38,6 +38,17 @@ def shown(url: str) -> str:
     return f"{p.scheme}://{host}{port}{p.path}" if host else ""
 
 
+def spoken(title: str) -> str:
+    """A source's title for an alert. One added without a title is named after its address, which
+    may hold a key: only the host is said."""
+    if "://" not in title:
+        return title
+    try:
+        return urllib.parse.urlsplit(title).hostname or "A feed"
+    except ValueError:
+        return "A feed"
+
+
 def signed_in(url: str) -> bool:
     """Whether an address carries a user or password part."""
     try:

@@ -107,7 +107,7 @@ def _edition(page: dict, note: str) -> dict:
         ("For your customers", [_item(i) for i in page["customers"]]),
         (
             "Affects your kit",
-            [_item(i, "Would have alerted" if i["urgent"] else "") for i in page["kit"]],
+            [_item(i, letter.flag(i)) for i in page["kit"]],
         ),
         *((label, [_item(i) for i in members]) for _, label, members in page["sections"]),
     ]

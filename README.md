@@ -27,6 +27,10 @@ items up and down.
   from its article (or the feed text when the page cannot be read), keeps the picture the
   page names for itself, and mails the day, under one "Open in Briefing" button: the lead story,
   For your customers, Affects your kit, then the picks by section and a count of the rest.
+- **Story alerts**: after a fetch, a story about something on the kit list whose flaw is being
+  exploited or is rated critical goes out as an alert, to the phone app and any
+  `APPRISE_URLS`. At most `BRIEFING_STORY_ALERTS` in 24 hours, only from 07:00 to 22:00, and none
+  about a kit entry that an alert or an edition's urgent story named in the last 7 days.
 - **Article pages**: a story opens here, with a summary (the main points, why it matters, what to
   know), a button to the original, and the article's own text and pictures. The edition keeps a
   copy of every story it shows; any other story's is made when it is first opened. A Reddit
@@ -84,6 +88,7 @@ To look at the pages with invented data and no network:
 | `BRIEFING_PER_SECTION`                                             | `5`             | Picks a section                                                                                              |
 | `BRIEFING_SORT_MAX`                                                | `600`           | Items sorted a run; the edition first sorts what is left in its own 36 hours, and says how many it could not |
 | `BRIEFING_MAX_AGE_DAYS`                                            | `3`             | Days back an entry may be published and still be stored                                                      |
+| `BRIEFING_STORY_ALERTS`                                            | `1`             | The most stories alerted on in any 24 hours; `0` turns them off                                              |
 | `BRIEFING_LLM_URL`, `BRIEFING_LLM_KEY`                             |                 | An OpenAI-compatible endpoint and its key                                                                    |
 | `BRIEFING_MODEL_SORT`                                              | `self-hosted`   | Model that sorts items                                                                                       |
 | `BRIEFING_MODEL_WRITE`                                             | `claude`        | Model that ranks and summarises                                                                              |

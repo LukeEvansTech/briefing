@@ -37,7 +37,13 @@ file holds what the code does not say.
 - **Two run ledgers**, Fetches (`/runs`) and Editions (`/runs/editions`), each the shared Runs
   page with its own Run now button; the commands are `fetch` and `edition`, not `sweep`.
 - **No `seen` table.** Every item is stored in `items`, so what is new is a query, not a set.
-- **Alerts are about failures only.** `Problem: the fetch crashed` (or `the edition crashed`)
+- **A story alert is rare on purpose** (`alerts.py`). The sort model's `urgent` tag chooses the
+  story; the code only holds back: 1 in 24 hours (`BRIEFING_STORY_ALERTS`), none for a kit entry or a
+  story that an alert or an edition told of in 7 days, none at night, none without a date. The edition's mail is where the rest are
+  read, tagged "Would have alerted"; one that was sent is
+  tagged "Alerted" there (only under Affects your kit, where the tags are). Loosen a limit only
+  after replaying it over the stored tags: 41 tags in 13 days came to 6 alerts.
+- **Other alerts are about failures only.** `Problem: the fetch crashed` (or `the edition crashed`)
   goes when a run raises, with the error's name and never its message: at the first crash, then
   quietly once a day until that kind of run has worked.
   `Problem: the fetch failed` (or `the edition failed`) goes when a run ends as failed without
@@ -45,8 +51,7 @@ file holds what the code does not say.
   until that kind of run has worked. `Problem: <title> has failed for 3 days` goes once for a
   feed, until it has worked; `fetch.plain_names` gives the title and leaves out the stages. A
   mail not sent fails the edition, and one with nothing sorted crashes it; sorting that fails in
-  a fetch is only on the Runs page. No story is alerted on yet, though `push-test` sends a test
-  one. The mail is kept in the notification history (`notify.keep`).
+  a fetch is only on the Runs page. `push-test` sends a test alert. The mail is kept in the notification history (`notify.keep`).
 - **Profile's lists** are written in the template: the library has no label and value list.
 - **The phone's answers** (`phone.py`) have fixtures in `tests/fixtures/phone/`, held equal to
   the routes by `tests/test_web.py`; the phone app decodes copies of them.

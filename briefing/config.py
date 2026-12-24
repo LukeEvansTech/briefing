@@ -43,6 +43,7 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     per_section: int
     sort_max: int
     max_age_days: int = MAX_AGE_DAYS
+    story_alerts: int = 1  # the most stories alerted on in any 24 hours; 0 for none
     allowed_hosts: str = ""
     reddit_id: str = ""
     reddit_secret: str = field(default="", repr=False)
@@ -77,6 +78,7 @@ def load() -> Settings:
         per_section=max(1, env_int("BRIEFING_PER_SECTION", 5)),
         sort_max=max(1, env_int("BRIEFING_SORT_MAX", 600)),
         max_age_days=max(1, env_int("BRIEFING_MAX_AGE_DAYS", MAX_AGE_DAYS)),
+        story_alerts=max(0, env_int("BRIEFING_STORY_ALERTS", 1)),
         allowed_hosts=env_str("BRIEFING_ALLOWED_HOSTS"),
         reddit_id=env_str("REDDIT_CLIENT_ID"),
         reddit_secret=env_str("REDDIT_CLIENT_SECRET"),
