@@ -163,3 +163,34 @@ def test_the_phone_searches_everything_a_page_at_a_time(full):
 def test_a_phone_search_with_nothing_to_find_is_an_empty_page(full, q):
     found = full[0].get("/api/v1/search", params={"q": q}).json()
     assert found["items"] == [] and (found["total"], found["pages"]) == (0, 1)
+
+
+def test_the_phone_lists_a_whole_day_with_the_pages_filters(full):
+    c, db = full
+    path = f"/api/v1/days/{DAY}"
+    first = c.get(path).json()
+    assert (first["page"], first["pages"], first["total"], len(first["items"])) == (1, 3, 120, 50)
+    assert (first["title"], first["note"]) == ("Thu 10 Dec 2026", "not mailed")
+    assert {i["group"] for i in first["items"]} == {"Everything else"}
+    assert first["sections"][0] == {"value": "security", "label": "Security"}
+    assert [s["label"] for s in first["sources"]] == ["Example News", "Señal Weekly"]
+    assert c.get(path, params={"page": 4}).json()["items"] == []
+
+    def titles(**query):
+        return [i["title"] for i in c.get(path, params=query).json()["items"]]
+
+    assert titles(q="pokemon") == titles(source="2") == ["Pokémon cartridge found"]
+    chosen = db.one("SELECT id FROM items WHERE title = 'Filler 007'")["id"]
+    db.run("UPDATE items SET pick = 1, vote = 'good', section = 'ai' WHERE id = ?", chosen)
+    assert titles(picks="1") == titles(section="ai") == ["Filler 007"]
+    assert not titles(picks="1", unvoted="1")
+    for source in ("²", "9" * 20):  # not an id: no filter, as for a section not known
+        assert c.get(path, params={"source": source}).json()["total"] == 120
+    items = c.get(path).json()["items"]
+    assert [i["group"] for i in items[:2]] == ["AI and coding agents", "Everything else"]
+
+
+@pytest.mark.parametrize("day", ["2020-01-01", "today", "2026-12-10x"])
+def test_a_day_with_no_edition_is_told_to_the_phone(full, day):
+    said = full[0].get(f"/api/v1/days/{day}")
+    assert said.status_code == 404 and said.json() == {"error": "No edition for that day."}
