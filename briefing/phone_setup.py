@@ -15,6 +15,10 @@ from . import sources, view
 from .config import SECTIONS
 
 STALE = "This has changed since it was loaded. Check it and save again."
+STALE_TEXT = (
+    "This has changed since it was loaded. What is saved now is under your text: add what is"
+    " missing, then save again."
+)
 
 
 def _field(name: str, label: str, kind: str = "text", value: str = "", **more: Any) -> dict:
@@ -189,5 +193,9 @@ def mount(app: Any, db: DB, check: Callable[[dict], Any], reddit_ok: Callable[[]
         if store.text(db, name)["text"] == value:
             return {"message": "Nothing changed."}
         if not store.save_text(db, name, value, seen):
-            raise api.Problem(409, STALE, form=_text_form(db, name))
+            form = _text_form(db, name)
+            # the phone keeps what was typed in the field, so the newer text is shown in its help
+            (field,) = form["groups"][0]["fields"]
+            field["help"] = f"Saved now:\n{field['value'] or 'Nothing'}"
+            raise api.Problem(409, STALE_TEXT, form=form)
         return {"message": "Saved."}

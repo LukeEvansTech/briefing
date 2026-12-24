@@ -106,6 +106,8 @@ def test_the_profile_is_read_and_saved(made):
     assert stale.status_code == 409
     newest = stale.json()["form"]
     assert values(newest)["value"] == "Widgetd 4\nRouter 7" and newest["seen"] == "2"
+    # the phone leaves "Lost" in the field: the newer text is read here, or the next save drops it
+    assert newest["groups"][0]["fields"][0]["help"] == "Saved now:\nWidgetd 4\nRouter 7"
     assert c.put(path, json=values(newest)).json()["message"] == "Nothing changed."
     assert c.put(path, json={"seen": "2"}).json()["message"] == "Saved."  # emptied
     assert store.lines(db, "kit") == []
