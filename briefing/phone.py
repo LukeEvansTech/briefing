@@ -1,5 +1,5 @@
 """The phone app's own routes under ``/api/v1``: the newest edition as the Today page shows
-it, the search, a story's article, the vote, and what to keep for no signal. Shapes follow ``fieldkit.api``; the words (group titles,
+it, a day's whole list, the search, a story's article, the vote, and what to keep for no signal. Shapes follow ``fieldkit.api``; the words (group titles,
 the day, the tag) are sent ready to show, so the phone copies no rule."""
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from fieldkit import api, guard, images, pages
 from fieldkit.db import DB
 
 from . import copies, letter, view, votes
+from .config import SECTIONS
 
 
 def _vote(row: Any) -> dict:
@@ -70,6 +71,11 @@ def _reason_words() -> list[dict]:
     return [{"key": r, "word": r.capitalize()} for r in votes.REASONS]
 
 
+def _choices(pairs: list[tuple[str, str]]) -> list[dict]:
+    """What a filter may be set to: the value to send and the words to show."""
+    return [{"value": value, "label": label} for value, label in pairs]
+
+
 def _paged(items: list[dict], pg: Any, asked: int) -> dict:
     """``api.paged`` from a web page's pager, which shows its last page for one past the end, with
     the reasons a thumbs down may carry."""
@@ -106,7 +112,7 @@ def _edition(page: dict, note: str) -> dict:
         *((label, [_item(i) for i in members]) for _, label, members in page["sections"]),
     ]
     title, rest = pages.day(page["day"]), page["rest"]
-    more = f"{pages.count(rest, 'more item', 'more items')} on the web" if rest else ""
+    more = f"{pages.count(rest, 'more item', 'more items')}" if rest else ""
     return {
         "day": page["day"],
         "title": title,
@@ -143,6 +149,26 @@ def mount(app: Any, db: DB, copier: copies.Copier, tz: str) -> None:
         if page is None:
             raise api.Problem(404, "This email edition is unavailable.")
         return _edition(page, page["notice"])
+
+    @app.get(f"{api.PREFIX}/days/{{day}}")
+    def _day(day: str, request: Request) -> dict:
+        """Every item of a day, as its page lists them: the same filters, in the page's order,
+        each with the title of the group it stands in."""
+        row = db.one("SELECT day, mail_state FROM days WHERE day = ?", day)
+        if row is None:
+            raise api.Problem(404, "No edition for that day.")
+        asked = api.page_number(request)
+        found = view.day_items(db, day, request.query_params, asked)
+        items = [
+            {**_listed(i), "group": label} for label, members in found["groups"] for i in members
+        ]
+        return {
+            **_paged(items, found["pg"], asked),
+            "title": pages.day(day),
+            "note": row["mail_state"] or "not mailed",
+            "sections": _choices(SECTIONS),
+            "sources": _choices(found["sources"]),
+        }
 
     @app.get(f"{api.PREFIX}/search")
     def _search(request: Request, q: str = "") -> dict:

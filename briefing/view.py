@@ -43,7 +43,7 @@ def day_items(db: DB, day: str, q: Any, page: int) -> dict:
     if section in SLUGS:
         where.append("COALESCE(i.section, 'other') = ?")
         args.append(section)
-    if source.isdigit():
+    if source.isascii() and source.isdigit() and len(source) < 10:
         where.append("i.source_id = ?")
         args.append(int(source))
     if q.get("picks"):
