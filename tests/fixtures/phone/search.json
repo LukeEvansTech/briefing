@@ -1,0 +1,97 @@
+{
+  "items": [
+    {
+      "id": 3,
+      "vote": 0,
+      "reasons": [],
+      "reasons_line": null,
+      "version": 1,
+      "title": "Story number 2",
+      "url": "https://news.example/story/2",
+      "source": "Example News",
+      "at": "2026-01-02T08:00:00Z",
+      "line": "A summary.",
+      "why": "Why 3.",
+      "about": null,
+      "more": null,
+      "tag": null,
+      "picture": null,
+      "lead": false,
+      "also": [],
+      "day": "2999-01-01",
+      "day_title": "Tue 1 Jan 2999"
+    },
+    {
+      "id": 2,
+      "vote": 0,
+      "reasons": [],
+      "reasons_line": null,
+      "version": 1,
+      "title": "Story number 1",
+      "url": "https://news.example/story/1",
+      "source": "Example News",
+      "at": "2026-01-02T08:00:00Z",
+      "line": "A summary.",
+      "why": "Why 2.",
+      "about": null,
+      "more": null,
+      "tag": null,
+      "picture": null,
+      "lead": false,
+      "also": [],
+      "day": "2999-01-01",
+      "day_title": "Tue 1 Jan 2999"
+    },
+    {
+      "id": 1,
+      "vote": 0,
+      "reasons": [],
+      "reasons_line": null,
+      "version": 1,
+      "title": "Story number 0",
+      "url": "https://news.example/story/0",
+      "source": "Example News",
+      "at": "2026-01-02T08:00:00Z",
+      "line": "A summary.",
+      "why": "Why 1.",
+      "about": "Widgetd 4",
+      "more": "Widgetd 4",
+      "tag": null,
+      "picture": null,
+      "lead": true,
+      "also": [],
+      "day": "2999-01-01",
+      "day_title": "Tue 1 Jan 2999"
+    }
+  ],
+  "page": 1,
+  "pages": 1,
+  "per_page": 50,
+  "total": 3,
+  "reason_words": [
+    {
+      "key": "not interested",
+      "word": "Not interested"
+    },
+    {
+      "key": "old news",
+      "word": "Old news"
+    },
+    {
+      "key": "thin",
+      "word": "Thin"
+    },
+    {
+      "key": "clickbait",
+      "word": "Clickbait"
+    },
+    {
+      "key": "repeat",
+      "word": "Repeat"
+    },
+    {
+      "key": "other",
+      "word": "Other"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 """The phone app's own routes under ``/api/v1``: the newest edition as the Today page shows
-it, a story's article, the vote, and what to keep for no signal. Shapes follow ``fieldkit.api``; the words (group titles,
+it, the search, a story's article, the vote, and what to keep for no signal. Shapes follow ``fieldkit.api``; the words (group titles,
 the day, the tag) are sent ready to show, so the phone copies no rule."""
 
 from __future__ import annotations
@@ -54,6 +54,29 @@ def _item(i: dict, tag: str = "") -> dict:
     }
 
 
+def _listed(i: dict) -> dict:
+    """An item of a list, with the edition it is in."""
+    item, day = _item({**i, "small": letter.small(i["image"])}), i["day"]
+    others = f"also reported by {i['others']}" if i["others"] else ""
+    return {
+        **item,
+        "more": " · ".join(x for x in (item["more"], others) if x) or None,
+        "day": day,
+        "day_title": pages.day(day) if day else None,
+    }
+
+
+def _reason_words() -> list[dict]:
+    return [{"key": r, "word": r.capitalize()} for r in votes.REASONS]
+
+
+def _paged(items: list[dict], pg: Any, asked: int) -> dict:
+    """``api.paged`` from a web page's pager, which shows its last page for one past the end, with
+    the reasons a thumbs down may carry."""
+    page = api.paged(items if asked == pg.page else [], asked, pg.total, pg.per_page)
+    return {**page, "reason_words": _reason_words()}
+
+
 def today(db: DB, day: str = "") -> dict:
     """The edition of ``day``, or the newest, grouped as the Today page groups it."""
     row = view.edition(db, day)
@@ -90,7 +113,7 @@ def _edition(page: dict, note: str) -> dict:
         "note": note,
         "footer": " · ".join(x for x in (title, note, more) if x),
         "reasons": list(votes.REASONS),
-        "reason_words": [{"key": r, "word": r.capitalize()} for r in votes.REASONS],
+        "reason_words": _reason_words(),
         "groups": [{"title": t, "items": items} for t, items in groups if items],
         "rest": page["rest"],
     }
@@ -120,6 +143,13 @@ def mount(app: Any, db: DB, copier: copies.Copier, tz: str) -> None:
         if page is None:
             raise api.Problem(404, "This email edition is unavailable.")
         return _edition(page, page["notice"])
+
+    @app.get(f"{api.PREFIX}/search")
+    def _search(request: Request, q: str = "") -> dict:
+        """Every stored item holding the words typed, as the Search page finds them."""
+        asked = api.page_number(request)
+        found = view.search(db, q, asked)
+        return _paged([_listed(i) for i in found["items"]], found["pg"], asked)
 
     @app.get(f"{api.PREFIX}/items/{{item_id}}/picture")
     def _picture(item_id: int, request: Request) -> Response:

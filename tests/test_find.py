@@ -23,7 +23,7 @@ def full(made):
         last = i == 119
         db.run(
             "INSERT INTO items (source_id, guid, url, title, text, fetched, day, rank)"
-            " VALUES (?, ?, ?, ?, ?, '2026-12-10T06:00:00', ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, '2026-12-10 06:00:00', ?, ?)",
             2 if last else 1,
             f"g{i}",
             f"https://news.example/{i}",
@@ -140,3 +140,26 @@ def test_an_edition_is_searched_by_its_stories_words(full):
     page = c.get("/").text
     assert 'data-find="edition"' in page and 'id="edition"' in page
     assert 'data-q="Pokémon cartridge found Señal Weekly Everything else Rare' in page
+
+
+def test_the_phone_searches_everything_a_page_at_a_time(full):
+    c, db = full
+    first = c.get("/api/v1/search", params={"q": "fill"}).json()
+    assert (first["page"], first["pages"], first["total"], len(first["items"])) == (1, 3, 119, 50)
+    last = c.get("/api/v1/search?q=fill&page=3").json()
+    assert len(last["items"]) == 19 and last["page"] == 3
+    past = c.get("/api/v1/search?q=fill&page=4").json()
+    assert past["items"] == [] and (past["page"], past["pages"]) == (4, 3)
+    (item,) = c.get("/api/v1/search", params={"q": "pokemon cluster"}).json()["items"]
+    assert item["title"] == "Pokémon cartridge found" and item["source"] == "Señal Weekly"
+    assert (item["day"], item["day_title"]) == (DAY, "Thu 10 Dec 2026") and item["version"] == 1
+    assert c.get("/api/v1/search?q=fill&page=0").status_code == 400
+    db.run("UPDATE items SET story = 'one' WHERE title IN ('Filler 001', 'Filler 002')")
+    (item,) = c.get("/api/v1/search", params={"q": "filler 001"}).json()["items"]
+    assert item["more"] == "also reported by 1"
+
+
+@pytest.mark.parametrize("q", ["", "  ", "nowhere", '"*'])
+def test_a_phone_search_with_nothing_to_find_is_an_empty_page(full, q):
+    found = full[0].get("/api/v1/search", params={"q": q}).json()
+    assert found["items"] == [] and (found["total"], found["pages"]) == (0, 1)
