@@ -1,10 +1,5 @@
 {%- extends "page.html" -%}
 {%- block title %}Profile{% endblock -%}
-{%- set words = {
-  "profile": ("Profile", "Who you are and what you need to know, in your own words. The ranking model reads it every morning."),
-  "kit": ("Kit", "One product or version per line: what you run. An item about one of these goes under Affects your kit."),
-  "customer": ("Customer technology", "One technology per line that your customers run. Changes to these go under For your customers."),
-} -%}
 {%- block main -%}
 {{ p.page_head("Profile", level=1) }}
 <div class="cols">

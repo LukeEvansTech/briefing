@@ -190,6 +190,31 @@ def sources(db: DB, q: Any) -> list[dict]:
     ]
 
 
+# the owner's texts as Profile shows them: (label, what it is for)
+TEXTS = {
+    "profile": (
+        "Profile",
+        "Who you are and what you need to know, in your own words. The ranking model reads it"
+        " every morning.",
+    ),
+    "kit": (
+        "Kit",
+        "One product or version per line: what you run. An item about one of these goes under"
+        " Affects your kit.",
+    ),
+    "customer": (
+        "Customer technology",
+        "One technology per line that your customers run. Changes to these go under For your"
+        " customers.",
+    ),
+}
+
+
+def score(value: float) -> str:
+    """A learned score as it is shown, with its sign."""
+    return f"{value:+g}" if value else "0"
+
+
 def learned(db: DB) -> dict:
     ranked = db.all("SELECT id, title, score FROM sources ORDER BY score DESC, title")
     topics = store.topic_scores(db)

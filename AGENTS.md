@@ -15,7 +15,7 @@ file holds what the code does not say.
   the saved to raindrop.io from a queue the save fills, and the pass for one saved with no token. Votes and what they teach: `votes.py`. Sources and
   the seed file: `sources.py`. What the pages read: `view.py`; routes: `web.py` and `templates/`;
   the phone app's JSON (today's edition, a day's whole list, the search, an article, the vote and what to keep offline, under
-  `/api/v1`): `phone.py`.
+  `/api/v1`): `phone.py`; its Sources and Profile: `phone_setup.py`.
   The development model is in `models.py`. The scheduler, run ledgers, guard, page macros, Runs page, mail frame and metrics
   come from `fieldkit`; change them there.
 - Words: Source, Item (one entry a source carried), Story (items about the same event, one
@@ -53,7 +53,7 @@ file holds what the code does not say.
   mail not sent fails the edition, and one with nothing sorted crashes it; sorting that fails in
   a fetch is only on the Runs page. `push-test` sends a test alert. The mail is kept in the notification history (`notify.keep`).
 - **Profile's lists** are written in the template: the library has no label and value list.
-- **The phone's answers** (`phone.py`) have fixtures in `tests/fixtures/phone/`, held equal to
+- **The phone's answers** (`phone.py`, `phone_setup.py`) have fixtures in `tests/fixtures/phone/`, held equal to
   the routes by `tests/test_web.py`; the phone app decodes copies of them.
 
 ## Review rules

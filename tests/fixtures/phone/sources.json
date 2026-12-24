@@ -1,0 +1,237 @@
+{
+  "items": [
+    {
+      "id": 1,
+      "title": "Example News",
+      "address": "https://news.example/feed",
+      "facts": "Everything else \u00b7 3 in 24 hours, 3 in 7 days",
+      "score": "0",
+      "enabled": true,
+      "read_at": null,
+      "problem": null,
+      "note": null,
+      "form": {
+        "title": "Example News",
+        "groups": [
+          {
+            "title": null,
+            "note": null,
+            "fields": [
+              {
+                "name": "enabled",
+                "label": "Read this source",
+                "kind": "check",
+                "value": "on",
+                "required": false
+              },
+              {
+                "name": "section",
+                "label": "Section",
+                "kind": "choice",
+                "value": "other",
+                "required": true,
+                "choices": [
+                  {
+                    "value": "security",
+                    "label": "Security"
+                  },
+                  {
+                    "value": "microsoft",
+                    "label": "Microsoft 365, Intune and Azure"
+                  },
+                  {
+                    "value": "ai",
+                    "label": "AI and coding agents"
+                  },
+                  {
+                    "value": "selfhosted",
+                    "label": "Self-hosted, Kubernetes and homelab"
+                  },
+                  {
+                    "value": "hardware",
+                    "label": "Hardware, networking and Apple"
+                  },
+                  {
+                    "value": "home",
+                    "label": "Home Assistant and 3D printing"
+                  },
+                  {
+                    "value": "screen",
+                    "label": "Film, TV and anime"
+                  },
+                  {
+                    "value": "collecting",
+                    "label": "Collecting"
+                  },
+                  {
+                    "value": "retro",
+                    "label": "Retro gaming"
+                  },
+                  {
+                    "value": "other",
+                    "label": "Everything else"
+                  }
+                ]
+              },
+              {
+                "name": "limit",
+                "label": "Limit",
+                "kind": "decimal",
+                "value": "5",
+                "required": true,
+                "help": "From 1 to 100."
+              }
+            ]
+          }
+        ],
+        "submit_label": "Save",
+        "seen": "1"
+      }
+    }
+  ],
+  "notice": null,
+  "sections": [
+    {
+      "value": "security",
+      "label": "Security"
+    },
+    {
+      "value": "microsoft",
+      "label": "Microsoft 365, Intune and Azure"
+    },
+    {
+      "value": "ai",
+      "label": "AI and coding agents"
+    },
+    {
+      "value": "selfhosted",
+      "label": "Self-hosted, Kubernetes and homelab"
+    },
+    {
+      "value": "hardware",
+      "label": "Hardware, networking and Apple"
+    },
+    {
+      "value": "home",
+      "label": "Home Assistant and 3D printing"
+    },
+    {
+      "value": "screen",
+      "label": "Film, TV and anime"
+    },
+    {
+      "value": "collecting",
+      "label": "Collecting"
+    },
+    {
+      "value": "retro",
+      "label": "Retro gaming"
+    },
+    {
+      "value": "other",
+      "label": "Everything else"
+    }
+  ],
+  "form": {
+    "title": "Add a source",
+    "groups": [
+      {
+        "title": null,
+        "note": null,
+        "fields": [
+          {
+            "name": "kind",
+            "label": "Kind",
+            "kind": "choice",
+            "value": "rss",
+            "required": true,
+            "choices": [
+              {
+                "value": "rss",
+                "label": "Feed"
+              },
+              {
+                "value": "reddit",
+                "label": "Reddit"
+              }
+            ]
+          },
+          {
+            "name": "url",
+            "label": "Address (or r/name)",
+            "kind": "text",
+            "value": "",
+            "required": true,
+            "help": "It is read once before it is saved."
+          },
+          {
+            "name": "title",
+            "label": "Title",
+            "kind": "text",
+            "value": "",
+            "required": false
+          },
+          {
+            "name": "section",
+            "label": "Section",
+            "kind": "choice",
+            "value": "other",
+            "required": true,
+            "choices": [
+              {
+                "value": "security",
+                "label": "Security"
+              },
+              {
+                "value": "microsoft",
+                "label": "Microsoft 365, Intune and Azure"
+              },
+              {
+                "value": "ai",
+                "label": "AI and coding agents"
+              },
+              {
+                "value": "selfhosted",
+                "label": "Self-hosted, Kubernetes and homelab"
+              },
+              {
+                "value": "hardware",
+                "label": "Hardware, networking and Apple"
+              },
+              {
+                "value": "home",
+                "label": "Home Assistant and 3D printing"
+              },
+              {
+                "value": "screen",
+                "label": "Film, TV and anime"
+              },
+              {
+                "value": "collecting",
+                "label": "Collecting"
+              },
+              {
+                "value": "retro",
+                "label": "Retro gaming"
+              },
+              {
+                "value": "other",
+                "label": "Everything else"
+              }
+            ]
+          },
+          {
+            "name": "limit",
+            "label": "Limit",
+            "kind": "decimal",
+            "value": "5",
+            "required": true,
+            "help": "From 1 to 100."
+          }
+        ]
+      }
+    ],
+    "submit_label": "Add",
+    "seen": null
+  }
+}
