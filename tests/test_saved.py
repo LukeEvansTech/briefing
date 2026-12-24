@@ -3,6 +3,8 @@ Every story here is invented, and the archive is a stand-in."""
 
 import datetime as dt
 import json
+from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from briefing import copies, sources
@@ -295,6 +297,30 @@ def test_with_no_token_nothing_is_queued_or_sent(made, there):
     save(client, item_id)
     run(db, s.archive_token)
     assert not sends(db) and not there.calls and gauge(client) == 0
+
+
+def test_what_was_saved_with_no_token_is_sent_once_there_is_one(made, there, monkeypatch):
+    from briefing import web
+
+    client, db, s = made
+    first, second, dropped = stories(db, 3, copied=True)
+    for item_id in (first, second, dropped):
+        save(client, item_id)
+    save(client, dropped, False)
+    jobs = {}
+    monkeypatch.setattr(
+        web.scheduler, "start", lambda _when, _tz, job, name: jobs.update({name: job})
+    )
+    monkeypatch.setattr(web.threading, "Thread", lambda **_kw: SimpleNamespace(start=lambda: None))
+    web.start_jobs(db, s, client.app.state.copier)
+    jobs["saved articles"]()
+    assert not sends(db) and not there.calls
+    web.start_jobs(db, replace(s, archive_token="invented-" + "token"), client.app.state.copier)
+    jobs["saved articles"]()
+    assert [r["key"] for r in sends(db) if r["sent"]] == [str(first), str(second)]
+    calls = len(there.calls)
+    jobs["saved articles"]()  # each is sent once
+    assert len(there.held) == 2 and len(there.calls) == calls
 
 
 def test_a_reddit_story_waits_for_its_copy_and_is_sent_by_the_article_it_links_to(on, there):
