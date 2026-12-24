@@ -612,6 +612,7 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
     article = c.get(f"/api/v1/items/{ids[0]}/article")
     unread = c.get(f"/api/v1/items/{ids[1]}/article")  # its page gave nothing
     today = c.get("/api/v1/today")
+    search = c.get("/api/v1/search?q=story")
     lead = today.json()["groups"][0]["items"][0]
     db.run("UPDATE article_copies SET fetched = '2026-12-12 06:00:00'")  # it is in the version
     db.run("UPDATE days SET built_at = '2026-12-12T06:00:00Z'")
@@ -642,6 +643,7 @@ def test_the_phone_fixtures_are_the_routes_answers(made):
     removed = c.get("/api/v1/editions/1")
     for name, got in (
         ("today", today),
+        ("search", search),
         ("article", article),
         ("unread", unread),
         ("recent", recent),
