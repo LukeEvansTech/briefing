@@ -9,7 +9,7 @@
     <small class="muted">{{ i.source_title }} · {{ p.when(i.when, relative=true) }}
       {%- if i.others and not i.also %} · also reported by {{ i.others }}{% endif -%}
       {%- if i.kit %} · {{ i.kit }}{% endif -%}
-      {%- if i.customer %} · {{ i.customer }}{% endif -%}
+      {%- if i.customer and i.customer != i.kit %} · {{ i.customer }}{% endif -%}
     </small>
     <b{% if reading %} class="story-title"{% endif %}><a href="/items/{{ i.id }}">{{ i.title }}</a></b>
     {%- if i.also %}<br><small class="muted">Also reported by
