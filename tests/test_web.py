@@ -570,6 +570,16 @@ def test_the_phone_is_told_both_the_kit_and_the_customer(made):
     assert lead["about"] == "Widgetd 4 · Example Cloud"
 
 
+def test_a_story_about_one_thing_in_both_lists_names_it_once(made):
+    c, db, s = made
+    built(db, s)
+    db.run("UPDATE items SET kit = 'Widgetd 4', customer = 'Widgetd 4' WHERE pick = 1")
+    lead = c.get("/api/v1/today").json()["groups"][0]["items"][0]
+    assert lead["about"] == "Widgetd 4" and lead["more"].count("Widgetd 4") == 1
+    html = c.get("/").text
+    assert "· Widgetd 4" in html and "· Widgetd 4 · Widgetd 4" not in html
+
+
 def test_a_phone_registers_for_notifications_and_leaves(made):
     c, db, _s = made
     token = "ab" * 32

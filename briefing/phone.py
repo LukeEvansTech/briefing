@@ -30,7 +30,7 @@ def _vote(row: Any) -> dict:
 
 def _item(i: dict, tag: str = "") -> dict:
     also = [{"source": o["source_title"], "url": o["url"]} for o in i.get("also") or []]
-    about = " · ".join(x for x in (i["kit"], i["customer"]) if x)
+    about = " · ".join(x for x in dict.fromkeys((i["kit"], i["customer"])) if x)
     others = "also " + ", ".join(o["source"] for o in also) if also else ""
     return {
         **_vote(i),
