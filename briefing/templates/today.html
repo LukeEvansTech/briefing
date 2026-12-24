@@ -21,7 +21,7 @@
 <section class="panel reading">{{ p.panel_head("Lead story") }}{{ it.row(page.lead, here, lead=true, reading=true) }}</section>
 {%- endif %}
 {{ it.group("For your customers", page.customers, here, reading=true) }}
-{%- set tags = {} %}{% for i in page.kit if i.urgent %}{% set _ = tags.update({i.id: "Would have alerted"}) %}{% endfor %}
+{%- set tags = {} %}{% for i in page.kit if i.urgent %}{% set _ = tags.update({i.id: flag(i)}) %}{% endfor %}
 {{ it.group("Affects your kit", page.kit, here, tags, reading=true) }}
 {%- for slug, label, members in page.sections %}
 {{ it.group(label, members, here, reading=true) }}

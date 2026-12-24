@@ -127,6 +127,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     pages.register(tpl.env, IDENTITY, TABS, tz=tz)
     tpl.env.globals["sections"] = SECTIONS
     tpl.env.globals["reasons"] = votes.REASONS
+    tpl.env.globals["flag"] = letter.flag
     tpl.env.filters["dayname"] = pages.day  # a day is already local: no zone given
     tpl.env.filters["reddit"] = lambda url, chosen=None: reddit.link(db, s.common, url, chosen)
     design.mount(app)

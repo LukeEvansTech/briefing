@@ -38,7 +38,7 @@ def test_what_a_feed_adds_is_never_shown_as_a_sentence():
 
 
 def test_a_pick_takes_the_tag_of_its_urgent_report():
-    base = {"story": "s", "customer": None, "urgent": 0, "pick": 0, "fetched": ""}
+    base = {"story": "s", "customer": None, "urgent": 0, "alerted": None, "pick": 0, "fetched": ""}
     pick = {**base, "id": 1, "kit": None, "pick": 1, "published": "2026-12-01"}
     new = {**base, "id": 2, "kit": "Other 2", "published": "2026-12-03"}
     old = {**base, "id": 3, "kit": "Widgetd 4", "urgent": 1, "published": "2026-12-02"}

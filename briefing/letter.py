@@ -96,6 +96,13 @@ def _item(r: Any) -> dict:
     return d
 
 
+def flag(item: dict) -> str:
+    """The word on a kit story the sort model called urgent."""
+    if not item["urgent"]:
+        return ""
+    return "Alerted" if item["alerted"] else "Would have alerted"
+
+
 def once(rows: list[dict], seen: set[str], cap: int | None = None, per: str = "") -> list[dict]:
     """One item per story on the whole page, in the first group it fits; ``seen`` is the
     stories shown so far."""
@@ -126,8 +133,8 @@ def beside(
         """Tagged reports, each shown as its story's pick when the story has one (a tag found
         on any report of the story is the pick's too), picked stories first."""
         out: list[tuple[int, int, int, dict]] = []
-        # an urgent report's tag is the one its pick takes
-        for r in sorted(rows, key=lambda r: -r["urgent"]) if urgent else rows:
+        # an alerted report's tag is the one its pick takes, then an urgent one's
+        for r in (sorted(rows, key=lambda r: (not r["alerted"], -r["urgent"])) if urgent else rows):
             if r[tag] is None:
                 continue
             item = by_story.get(r["story"] or f"#{r['id']}") or r
@@ -139,7 +146,12 @@ def beside(
             if r["urgent"] and not item["urgent"]:
                 item["urgent"] = 1
                 item.setdefault("inherited", {})["urgent"] = r["id"]
-            out.append((-(r["urgent"] if urgent else 0), -item["pick"], len(out), item))
+            if r["alerted"] and not item["alerted"]:
+                item["alerted"] = r["alerted"]
+                item.setdefault("inherited", {})["alerted"] = r["id"]
+            # the one an alert told of stands for its kit entry, then an urgent one
+            weight = 2 if r["alerted"] else r["urgent"]
+            out.append((-(weight if urgent else 0), -item["pick"], len(out), item))
         return [x[-1] for x in sorted(out, key=lambda x: x[:3])]
 
     if lead:
@@ -260,7 +272,7 @@ def saved_mail(db: DB, key: str) -> dict | None:
         {
             r["id"]: dict(r)
             for r in db.all(
-                "SELECT i.id, i.url, i.kit, i.customer, i.urgent, s.title AS source_title FROM items i"
+                "SELECT i.id, i.url, i.kit, i.customer, i.urgent, i.alerted, s.title AS source_title FROM items i"
                 " JOIN sources s ON s.id = i.source_id WHERE i.id IN (SELECT value FROM json_each(?))",
                 json.dumps(also),
             )
@@ -344,6 +356,7 @@ def render(
         **page,
         "d": design.mail(IDENTITY),
         "photos": photos,
+        "flag": flag,
         "subject": subject,
         "date": f"{when:%a} {when.day} {when:%b %Y}",
         "open_link": mail.open_link(s.common, here, phone),

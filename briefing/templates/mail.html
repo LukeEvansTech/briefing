@@ -15,7 +15,7 @@
   {% endif %}
   {% if kit %}
   {{ m.section(d, "Affects your kit") }}
-  {% for i in kit %}{{ story(i, tag="Would have alerted" if i.urgent else "", about=i.kit) }}{% endfor %}
+  {% for i in kit %}{{ story(i, tag=flag(i), about=i.kit) }}{% endfor %}
   {% endif %}
   {% for slug, label, members in sections %}
   {{ m.section(d, label) }}

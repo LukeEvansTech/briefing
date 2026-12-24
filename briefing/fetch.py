@@ -13,7 +13,6 @@ import datetime as dt
 import logging
 import re
 import time
-import urllib.parse
 from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Iterator
@@ -23,10 +22,11 @@ from croniter import croniter
 from fieldkit import notify, runs, scheduler
 from fieldkit.db import DB
 
-from . import feeds, models, reddit, sort
+from . import alerts, feeds, models, reddit, sort
 from .config import MAX_AGE_DAYS, Settings
 from .db import FETCH, FETCH_LOCK, write
 from .feeds import Entry, FeedError
+from .sources import spoken
 
 log = logging.getLogger(__name__)
 SORTING = "sorting"
@@ -319,13 +319,7 @@ def plain_names(db: DB) -> Callable[[str], str | None]:
     ``sorting``. Feeds that share a title keep their number."""
     names: dict[int, str] = {}
     for r in db.all("SELECT id, title FROM sources"):
-        title = r["title"]
-        if "://" in title:  # added without a title, so named after an address that may hold a key
-            try:
-                title = urllib.parse.urlsplit(title).hostname or "A feed"
-            except ValueError:
-                title = "A feed"
-        names[r["id"]] = title
+        names[r["id"]] = spoken(r["title"])
     shared = Counter(names.values())
 
     def name(row: str) -> str | None:
@@ -362,6 +356,7 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
                     errors.append(error)
         if s.llm_on:
             sort_stage(db, FETCH, run_id, model or models.sorter(s), s.sort_max)
+            tell(db, s)
         # Sorting what was stored before does not make a fetch in which every source failed
         # any less failed.
         why = None
@@ -374,6 +369,14 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
         FETCH.finish(db, run_id, status="failed", error=type(e).__name__)
         raise
     return run_id
+
+
+def tell(db: DB, s: Settings) -> None:
+    """The story alerts. One that cannot be sent never fails the fetch."""
+    try:
+        alerts.run(db, s)
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        log.warning("story alerts not sent: %s", type(e).__name__)
 
 
 def sort_stage(
