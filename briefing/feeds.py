@@ -30,7 +30,11 @@ TITLE_MAX = 500
 # Characters of source text read to make them, markup and entities included
 HTML_MAX = 50 * TEXT_MAX
 TITLE_HTML_MAX = 8 * TITLE_MAX
+URL_MAX = 2000  # characters of an address, after it is resolved
 FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds reach 8 MB
+# Entries made from one feed, the newest of more: far above what fetch.store takes from a read, and
+# an 8 MB feed holds this many only when its entries are under 800 bytes each
+ENTRIES_MAX = 10_000
 PAGE_MAX = 2_000_000
 SKIP = {
     "script",
@@ -129,14 +133,22 @@ def rss_title(text: str) -> str:
     return text if TITLE_TAG.search(text) else squash(html.unescape(text))
 
 
+# Control characters and the two Unicode line breaks: no address holds one
+NOT_IN_URL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
 def web_link(url: Any, base: str = "") -> str:
-    """An absolute http(s) link, or '' for anything else (``javascript:``, ``data:``)."""
-    if not isinstance(url, str) or not url.strip():
+    """An absolute http(s) link, or '' for anything else (``javascript:``, ``data:``), for one
+    over ``URL_MAX`` and for one with a line break or another control character."""
+    url = url.strip() if isinstance(url, str) else ""
+    if not url or len(url) > URL_MAX:
         return ""
     try:  # a malformed address (an unclosed "[") raises here
-        full = urllib.parse.urljoin(base, url.strip()) if base else url.strip()
+        full = urllib.parse.urljoin(base, url) if base else url
         parts = urllib.parse.urlsplit(full)
     except ValueError:
+        return ""
+    if len(full) > URL_MAX or NOT_IN_URL.search(full):
         return ""
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return ""
@@ -192,11 +204,11 @@ def _entry(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     written (``List<T>`` stays)."""
     if not url:
         return None
-    title = (plain(title, TITLE_MAX) if title_html else squash(title)[:TITLE_MAX]) or url
+    title = plain(title, TITLE_MAX) if title_html else squash(title)
     return Entry(
         guid=(guid or url)[:500],
         url=url,
-        title=title,
+        title=(title or url)[:TITLE_MAX],
         text=plain(text) if text_html else squash(text)[:TEXT_MAX],
         author=plain(author, 200),
         published=stamp(when),
@@ -207,12 +219,16 @@ XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 
 
 def _based(el: ET.Element, base: str) -> str:
-    """``base`` moved by the element's own ``xml:base``, which its children inherit."""
-    own = el.get(XML_BASE)
+    """``base`` moved by the element's own ``xml:base``, which its children inherit. One that is
+    over ``URL_MAX``, or that makes the base so, is ignored."""
+    own = (el.get(XML_BASE) or "").strip()
+    if not own or len(own) > URL_MAX:
+        return base
     try:
-        return urllib.parse.urljoin(base, own.strip()) if own and own.strip() else base
+        moved = urllib.parse.urljoin(base, own)
     except ValueError:  # a malformed xml:base is ignored, not fatal to the feed
         return base
+    return moved if len(moved) <= URL_MAX else base
 
 
 BLOCKS = {"p", "div", "br", "li", "ul", "ol", "blockquote", "pre", "tr", "td", "th", "table"}
@@ -246,6 +262,25 @@ def _atom_link(entry: ET.Element, base: str) -> str:
     return ""
 
 
+def _newest(found: list[Any], when: Callable[[Any], Any]) -> list[Any]:
+    """The entries to read, as the feed holds them: all of them up to ``ENTRIES_MAX``. Of more,
+    the newest by their date (``when``), then those with none in feed order, as
+    ``fetch.newest_first`` has them: a feed may list its oldest entry first."""
+    if len(found) <= ENTRIES_MAX:
+        return found
+    dates = [stamp(when(e)) or "" for e in found]  # "" sorts last, and ties keep feed order
+    order = sorted(range(len(found)), key=dates.__getitem__, reverse=True)
+    return [found[n] for n in order[:ENTRIES_MAX]]
+
+
+ATOM_DATE = ("published", "updated")
+RSS_DATE = ("pubdate", "date", "published")
+
+
+def _json_date(item: dict[str, Any]) -> Any:
+    return item.get("date_published") or item.get("date_modified")
+
+
 def parse_xml(body: bytes, base: str) -> list[Entry]:
     if b"<!ENTITY" in body:  # no feed needs its own entities; refuse them outright
         raise FeedError("not a feed: it declares entities")
@@ -257,7 +292,8 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     out: list[Entry | None] = []
     if kind == "feed":  # Atom
         feed_base = _based(root, base)
-        for e in (c for c in root if _local(c.tag) == "entry"):
+        entries = [c for c in root if _local(c.tag) == "entry"]
+        for e in _newest(entries, lambda c: _text(c, *ATOM_DATE)):
             author = _child(e, "author")
             title, title_html = _atom(e, "title")
             text, text_html = _atom(e, "summary", "content")
@@ -268,7 +304,7 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
                     title,
                     text,
                     _text(author, "name") if author is not None else "",
-                    _text(e, "published", "updated"),
+                    _text(e, *ATOM_DATE),
                     title_html,
                     text_html,
                 )
@@ -276,7 +312,8 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     elif kind in ("rss", "rdf"):
         channel = _child(root, "channel")
         holders = [root] + ([channel] if channel is not None else [])
-        for e in (c for h in holders for c in h if _local(c.tag) == "item"):
+        items = [c for h in holders for c in h if _local(c.tag) == "item"]
+        for e in _newest(items, lambda c: _text(c, *RSS_DATE)):
             link = web_link(_text(e, "link"), base)
             about = next((v for k, v in e.attrib.items() if _local(k) == "about"), "")
             guid = _text(e, "guid") or about
@@ -290,7 +327,7 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
                     rss_title(title),
                     _text(e, "description", "encoded"),
                     _text(e, "creator", "author"),
-                    _text(e, "pubdate", "date", "published"),
+                    _text(e, *RSS_DATE),
                     title_html=bool(TITLE_TAG.search(title)),
                 )
             )
@@ -309,12 +346,11 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
     items = data.get("items")
     if not isinstance(items, list):
         raise FeedError("not a feed: a JSON Feed with no items list")
+    items = _newest([i for i in items if isinstance(i, dict)], _json_date)
     # half of a character pair is no text: it could be neither stored nor sent
     items = json.loads(json.dumps(items, ensure_ascii=False).encode("utf-8", "replace"))
     out: list[Entry | None] = []
     for i in items:
-        if not isinstance(i, dict):
-            continue
         authors = i.get("authors") or ([i["author"]] if isinstance(i.get("author"), dict) else [])
         name = authors[0].get("name", "") if authors and isinstance(authors[0], dict) else ""
         text = i.get("content_text") or i.get("summary") or ""
@@ -327,7 +363,7 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
                 str(i.get("title") or ""),
                 str(text),
                 str(name),
-                i.get("date_published") or i.get("date_modified"),
+                _json_date(i),
                 title_html=False,
                 text_html=is_html,
             )
