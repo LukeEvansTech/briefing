@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 import urllib.error
 
 import pytest
@@ -380,3 +381,51 @@ def test_atom_xhtml_blocks_keep_apart():
 </content></entry></feed>"""
     (e,) = feeds.parse(atom, "https://a.example/feed")
     assert e.text == "Alpha Beta boldly One Two"
+
+
+def quick(call, *args):
+    """What ``call`` answers, which must take little processor time. The work takes well under a
+    second; the limit is generous, and waiting for a busy machine does not count."""
+    began = time.thread_time()
+    got = call(*args)
+    assert time.thread_time() - began < 5
+    return got
+
+
+def rss(title, description):
+    return f"""<?xml version="1.0"?><rss version="2.0"><channel><title>R</title>
+<item><title><![CDATA[{title}]]></title><link>https://r.example/1</link>
+<description><![CDATA[{description}]]></description></item></channel></rss>""".encode()
+
+
+def test_a_long_title_of_unclosed_tags_is_read_quickly():
+    title = "Widgets " + "<a " * 70_000
+    (e,) = quick(feeds.parse, rss(title, "Hello"), "https://r.example/feed")
+    assert e.title.startswith("Widgets") and len(e.title) <= feeds.TITLE_MAX
+    assert e.text == "Hello"
+    assert quick(feeds.TITLE_TAG.search, title) is None  # the pattern alone, on uncut text
+
+
+def test_a_long_description_of_unclosed_tags_is_read_quickly():
+    # with a number this long, the text is made without the HTML parser
+    number = "&#" + "1" * 5000 + ";"
+    text = "Hello <b>there</b> " + number + "<" * 150_000
+    (e,) = quick(feeds.parse, rss("Widgets", text), "https://r.example/feed")
+    assert e.text.startswith("Hello there") and len(e.text) <= feeds.TEXT_MAX
+
+
+def test_a_long_article_with_much_markup_keeps_its_words():
+    part = '<p class="story"><span>Some words</span> <a href="https://r.example/2">here</a></p>'
+    description = part * 2000
+    assert 20 * feeds.TEXT_MAX < len(description) < feeds.HTML_MAX
+    title = "<b>" + "&#8217;" * feeds.TITLE_MAX + "</b>"  # every character written as an entity
+    (e,) = feeds.parse(rss(title, description), "https://r.example/feed")
+    assert e.text == ("Some words here " * 2000)[: feeds.TEXT_MAX]
+    assert e.title == "\u2019" * feeds.TITLE_MAX
+
+
+def test_only_the_start_of_a_very_long_text_is_read():
+    assert feeds.plain("<i></i>" * feeds.HTML_MAX + "late") == ""
+    title = "Early" + " " * feeds.TITLE_HTML_MAX + "late"
+    (e,) = feeds.parse(rss(title, "Hello"), "https://r.example/feed")
+    assert e.title == "Early"
