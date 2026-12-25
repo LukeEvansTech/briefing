@@ -26,6 +26,9 @@ from fieldkit.runs import FORMAT
 
 TEXT_MAX = 4000
 TITLE_MAX = 500
+# Characters of source text read to make them, markup and entities included
+HTML_MAX = 50 * TEXT_MAX
+TITLE_HTML_MAX = 8 * TITLE_MAX
 FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds reach 8 MB
 PAGE_MAX = 2_000_000
 SKIP = {
@@ -99,19 +102,22 @@ def squash(text: str) -> str:
 
 
 def plain(html: str, cap: int = TEXT_MAX) -> str:
-    """The words of an HTML fragment, as one line of plain text, capped."""
+    """The words of an HTML fragment, as one line of plain text, capped. Only its first
+    ``HTML_MAX`` characters are read."""
+    html = (html or "")[:HTML_MAX]
     p = _Text()
     try:
-        p.feed(html or "")
+        p.feed(html)
         p.close()
     except Exception:  # pylint: disable=broad-exception-caught
-        return squash(re.sub(r"<[^>]*>", " ", html or ""))[:cap]
+        return squash(re.sub(r"<[^<>]*>", " ", html))[:cap]
     return p.text()[:cap]
 
 
 # HTML tags a title may carry; ``<T>`` or ``<int>`` in a title is code, not markup
 TITLE_TAG = re.compile(
-    r"</?(a|abbr|b|br|cite|code|del|em|i|img|ins|kbd|mark|q|s|small|span|strong|sub|sup|u)\b[^>]*>",
+    r"</?(a|abbr|b|br|cite|code|del|em|i|img|ins|kbd|mark|q|s|small|span|strong|sub|sup|u)\b"
+    r"[^<>]*>",
     re.I,
 )
 
@@ -275,7 +281,7 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
             guid = _text(e, "guid") or about
             guid_el = _child(e, "guid")
             permalink = guid_el is None or guid_el.get("isPermaLink", "true").lower() != "false"
-            title = _text(e, "title")
+            title = _text(e, "title")[:TITLE_HTML_MAX]
             out.append(
                 _entry(
                     guid,
