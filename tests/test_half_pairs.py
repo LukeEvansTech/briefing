@@ -106,4 +106,4 @@ def test_a_json_feed_entry_with_half_a_pair_is_stored_with_the_rest(settings, db
 def test_an_rss_entry_never_gives_half_a_pair():
     body = rss("Half &#xD83D; of a pair", "<p>Half &#55357; of a pair</p>")
     (e,) = feeds.parse(body, "https://r.example/feed")
-    assert e.title == e.text == "Half � of a pair"
+    assert e.title == e.text == "Half \ufffd of a pair"
