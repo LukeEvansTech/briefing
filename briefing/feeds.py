@@ -309,6 +309,8 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
     items = data.get("items")
     if not isinstance(items, list):
         raise FeedError("not a feed: a JSON Feed with no items list")
+    # half of a character pair is no text: it could be neither stored nor sent
+    items = json.loads(json.dumps(items, ensure_ascii=False).encode("utf-8", "replace"))
     out: list[Entry | None] = []
     for i in items:
         if not isinstance(i, dict):

@@ -39,7 +39,8 @@ def sentence(value: Any, cap: int) -> str:
     """A model's sentence, kept only as short plain text: no links, no markup."""
     if not isinstance(value, str):
         return ""
-    text = squash(value)
+    # half of a character pair is no text: it could be neither stored nor sent
+    text = squash(value.encode("utf-8", "replace").decode())
     return "" if URLISH.search(text) else text[:cap]
 
 
