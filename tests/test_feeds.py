@@ -8,6 +8,7 @@ import urllib.error
 import pytest
 from briefing import feeds, fetch
 from briefing.feeds import FeedError
+from fieldkit import net
 
 from . import data
 
@@ -258,6 +259,32 @@ def test_feed_size_cap():
     with pytest.raises(FeedError, match="size limit"):
         feeds.fetch("https://news.example/feed", opener=lambda _r, _t: data.Resp(big))
     assert feeds.FEED_MAX >= 12_000_000 > feeds.PAGE_MAX
+
+
+def test_a_feed_has_a_time_limit(monkeypatch):
+    slow = data.Slow(monkeypatch, b"x" * 1000)
+    with pytest.raises(FeedError, match="TimeoutError"):
+        feeds.fetch("https://news.example/feed", opener=lambda _r, _t: slow)
+    assert slow.now == feeds.SECONDS + 1  # given up at once, not at the end of the body
+
+
+def test_a_slow_feed_within_the_time_limit_is_read_whole(monkeypatch):
+    slow = data.Slow(monkeypatch, b"x" * (feeds.SECONDS - 1))
+    got = feeds.fetch("https://news.example/feed", opener=lambda _r, _t: slow)
+    assert got.body == b"x" * (feeds.SECONDS - 1)
+
+
+def test_a_picture_has_a_time_limit_and_the_next_one_is_tried(monkeypatch):
+    slow = data.Slow(monkeypatch, b"x" * 1000)
+    there = {"https://slow.example/a.png": slow, "https://news.example/b.png": data.Resp(b"fine")}
+    monkeypatch.setattr(net, "open_public", lambda url, **_k: there[url])
+    assert feeds.picture(list(there)) == b"fine"
+    assert slow.now == feeds.SECONDS + 1
+    assert feeds.picture(["https://slow.example/a.png"]) == b""
+
+
+def test_a_body_is_cut_at_its_size_limit():
+    assert feeds.body_of(data.Resp(b"x" * 100_000), 70_000) == b"x" * 70_000
 
 
 def test_a_source_deleted_mid_fetch_is_skipped_and_the_rest_go_on(settings, db):

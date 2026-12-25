@@ -14,7 +14,6 @@ import itertools
 import json
 import re
 import textwrap
-import time
 import urllib.error
 import urllib.parse
 from html.parser import HTMLParser
@@ -24,7 +23,7 @@ from fieldkit import markdown, net
 
 from . import reddit
 from .config import Settings
-from .feeds import PAGE_MAX, FeedError, Page, page_images, squash, web_link
+from .feeds import PAGE_MAX, FeedError, Page, body_of, page_images, squash, web_link
 
 Block = dict[str, Any]
 ARTICLE_MAX = 12_000  # characters of an article given to the model
@@ -557,17 +556,6 @@ def page(body: bytes, base: str = "", charset: str | None = None) -> Page:
 
 Opener = Callable[..., Any]
 PAGES = ("text/html", "application/xhtml+xml", "text/plain")
-SECONDS = 60  # a whole download: a timeout alone starts again with every byte that comes
-
-
-def body_of(r: Any, limit: int, seconds: float = SECONDS) -> bytes:
-    """Up to ``limit`` bytes of an open response, or TimeoutError when it takes too long."""
-    out, end = bytearray(), time.monotonic() + seconds
-    while len(out) < limit and (part := r.read1(min(65_536, limit - len(out)))):
-        out += part
-        if time.monotonic() > end:
-            raise TimeoutError
-    return bytes(out)
 
 
 def read_page(url: str, opener: Opener | None = None) -> Page:
