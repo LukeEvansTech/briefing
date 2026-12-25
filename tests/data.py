@@ -9,7 +9,7 @@ from email.message import Message
 from types import SimpleNamespace
 from typing import Any
 
-from briefing import fetch
+from briefing import feeds, fetch
 from briefing.feeds import Entry
 from PIL import Image
 
@@ -91,9 +91,6 @@ class Resp:
     def geturl(self) -> str:
         return self.url
 
-    def read(self, _n: int = -1) -> bytes:
-        return self.body
-
     def read1(self, n: int = -1) -> bytes:
         part, self.body = self.body[:n], self.body[n:]
         return part
@@ -103,6 +100,19 @@ class Resp:
 
     def __exit__(self, *_a):
         return False
+
+
+class Slow(Resp):
+    """A response whose body comes one byte a second, on a clock of its own: nothing waits."""
+
+    def __init__(self, monkeypatch: Any, body: bytes) -> None:
+        super().__init__(body, Message())
+        self.now = 0.0
+        monkeypatch.setattr(feeds, "time", SimpleNamespace(monotonic=lambda: self.now))
+
+    def read1(self, n: int = -1) -> bytes:
+        self.now += 1
+        return super().read1(min(n, 1))
 
 
 def page(body: bytes, headers: str = "text/html; charset=utf-8", url: str = "") -> Resp:

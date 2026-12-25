@@ -13,6 +13,7 @@ import functools
 import html
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -338,6 +339,19 @@ def parse(body: bytes, base: str = "") -> list[Entry]:
     return parse_json(body, base) if head == b"{" else parse_xml(body, base)
 
 
+SECONDS = 60  # a whole download: a timeout alone starts again with every byte that comes
+
+
+def body_of(r: Any, limit: int, seconds: float = SECONDS) -> bytes:
+    """Up to ``limit`` bytes of an open response, or TimeoutError when it takes too long."""
+    out, end = bytearray(), time.monotonic() + seconds
+    while len(out) < limit and (part := r.read1(min(65_536, limit - len(out)))):
+        out += part
+        if time.monotonic() > end:
+            raise TimeoutError
+    return bytes(out)
+
+
 Opener = Callable[[urllib.request.Request, float], Any]
 
 
@@ -366,7 +380,7 @@ def fetch(
     req = urllib.request.Request(net.ascii_url(url), headers=headers)
     try:
         with opener(req, 30) as resp:
-            body = resp.read(FEED_MAX + 1)
+            body = body_of(resp, FEED_MAX + 1)
             got_etag, got_mod = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
             final = web_link(resp.geturl()) if hasattr(resp, "geturl") else ""
     except urllib.error.HTTPError as e:
@@ -414,7 +428,12 @@ def page_images(body: bytes) -> list[str]:
 PICTURE_MAX = 5_000_000
 
 
-def picture(links: list[str], get: Any = net.get_public) -> bytes:
+def _picture(link: str, limit: int, timeout: int) -> bytes:
+    with net.open_public(link, timeout=timeout) as r:
+        return body_of(r, limit)
+
+
+def picture(links: list[str], get: Any = _picture) -> bytes:
     """The bytes of the first of ``links`` that can be fetched through the public-address
     fetch, or b''. The mail carries the picture itself, so the reader's mail client never asks
     a publisher (or an address a publisher names) for anything."""

@@ -180,14 +180,17 @@ def test_a_file_is_not_an_article(item, body, kind):
     assert page.missing == reader.NO_PAGE and not retry
 
 
-def test_a_page_that_never_ends_is_given_up():
-    class Slow:
-        def read1(self, _n):
-            time.sleep(0.01)
-            return b"."
+def test_a_page_and_its_pictures_have_a_time_limit(db, item, monkeypatch):
+    slow = data.Slow(monkeypatch, data.ARTICLE)
+    with pytest.raises(feeds.FeedError, match="TimeoutError"):
+        reader.read_page(URL, lambda *_a, **_k: slow)
 
-    with pytest.raises(TimeoutError):
-        reader.body_of(Slow(), 1000, seconds=0.05)
+    block = {"type": "image", "url": "https://news.example/a.png", "alt": "", "caption": ""}
+    copies.keep(db, item["id"], feeds.Page.of(WORDS, blocks=[block]), False, None)
+    slow = data.Slow(monkeypatch, data.picture())
+    monkeypatch.setattr(net, "open_public", lambda *_a, **_k: slow)
+    copies.pictures(db, item["id"])
+    assert slow.body and feeds.SECONDS < slow.now < feeds.SECONDS + 2  # not read to its end
 
 
 # --- Reddit ----------------------------------------------------------------------------------
