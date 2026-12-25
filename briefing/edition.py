@@ -39,6 +39,7 @@ SAME_ANSWER = 6000
 SUMMARY_ANSWER = 4000
 WHY_MAX = 240
 SUMMARY_MAX = 1500
+TURN = 30  # seconds a pick's picture waits for another to be decoded
 
 RANK = """TASK: rank news stories
 You choose the stories for one reader's daily briefing. Below, between <data> and </data>, as
@@ -408,6 +409,20 @@ def tagged(rows: list[dict], merged: dict[str, str], picks: list[int]) -> list[d
     return [r for r in customers + kit if not r["pick"]]
 
 
+def _small(raw: bytes) -> bytes:
+    """A pick's picture as the JPEG the mail shows, or b'' for none, for one ``copies.opened``
+    does not open, and for one whose turn to be decoded does not come in ``TURN`` seconds."""
+    if not raw:
+        return b""
+    # pylint: disable-next=consider-using-with
+    if not copies.DECODING.acquire(timeout=TURN):  # ``with`` has no time limit
+        return b""
+    try:
+        return b"" if copies.opened(raw) is None else mail.thumb(raw, letter.WIDE) or b""
+    finally:
+        copies.DECODING.release()
+
+
 def summarise(
     db: DB, model: Any, item: dict, lead: bool, read: PageReader, photo: bool = True
 ) -> tuple[str, str, bytes, Told]:
@@ -421,7 +436,7 @@ def summarise(
         raw = page.image if photo else b""
         if photo and not raw and item.get("picture"):  # a Reddit post names its own picture
             raw = feeds.picture([item["picture"]])
-        image = mail.thumb(raw, letter.WIDE) or b""
+        image = _small(raw)
     except Exception:  # pylint: disable=broad-exception-caught
         image = b""  # a picture is optional: one that will not decode never stops the edition
     source = "article" if copies.whole(page) else "feed"
