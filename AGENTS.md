@@ -72,6 +72,9 @@ file holds what the code does not say.
 - **An article is stored as blocks, never as HTML**: heading, paragraph, list, quote, code, table
   and image. Its pictures are fetched once, made into JPEGs and served from here, so opening a
   story reaches no publisher.
+- **A publisher's picture goes through `copies.opened`**, for a copy and for the edition: it is one
+  of `copies.FORMATS` and its header gives at most `copies.PIXELS_MAX` pixels. It is decoded under
+  `copies.DECODING`, one at a time; that lock is not re-entrant.
 - **A summary says where it came from.** The article page's summary is made from the article's
   text only. A page that cannot be read shows the feed's text, says the article was not available
   and has no summary. A copy that fails never fails the edition or its mail, and a failure never

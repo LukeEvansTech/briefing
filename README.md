@@ -36,7 +36,8 @@ items up and down.
   copy of every story it shows; any other story's is made when it is first opened. A Reddit
   story's article is the post itself, or the page it links to when the post is only a link. When a
   page cannot be read (a paywall, a block), the page says so and shows the feed's text. A copy is
-  deleted 14 days after it was made.
+  deleted 14 days after it was made. Its pictures are kept when they are
+  JPEG, PNG, GIF or WebP with at most 25 million pixels.
 - **Saved articles** (`/saved`): Save on an article keeps its copy, as it is at that moment, until
   it is unsaved. With `BRIEFING_ARCHIVE_TOKEN` its address and title also go to raindrop.io, within
   five minutes of the save, or when the service next answers. Unsaving leaves that copy there.

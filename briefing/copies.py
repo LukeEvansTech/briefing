@@ -41,6 +41,7 @@ WIDE, TALL = 1200, 4000  # a stored picture's most pixels: a phone's width, and 
 SMALL, THIN = 200, 60  # pixels; no side longer, or one shorter: an icon, a tracker, a portrait
 PLAIN = 0.02  # bytes a pixel; less than this is a gradient behind a heading, not a picture
 PIXELS_MAX = 25_000_000  # decoded in memory, so a hostile picture is refused by its header
+FORMATS = ("JPEG", "PNG", "GIF", "WEBP")  # the pictures opened, by Pillow's names
 DECODING = threading.Lock()  # one picture in memory at a time
 
 ARTICLE = """TASK: summarise one article
@@ -166,16 +167,24 @@ def keep(db: DB, item_id: int, page: Page, retry: bool, said: dict[str, Any] | N
         )
 
 
+def opened(raw: bytes) -> Any | None:
+    """A picture opened and not yet decoded, or None for bytes that are not one of ``FORMATS``, or
+    whose header gives more than ``PIXELS_MAX`` pixels. Whoever decodes it holds ``DECODING``."""
+    try:
+        img: Any = Image.open(io.BytesIO(raw), formats=FORMATS)
+        return img if img.size[0] * img.size[1] <= PIXELS_MAX else None
+    except Exception:  # pylint: disable=broad-exception-caught
+        return None  # Pillow raises many types for a broken file
+
+
 def _jpeg(raw: bytes) -> tuple[bytes, int, int] | None:
     """A picture as a JPEG on white and its size, or None for no picture, or one that shows
     nothing."""
     try:
-        img: Any = Image.open(io.BytesIO(raw))
+        img: Any = opened(raw)
+        if img is None or max(img.size) < SMALL or min(img.size) < THIN:
+            return None
         img.draft("RGB", (WIDE, WIDE))  # a JPEG far larger than needed is decoded smaller
-        if max(img.size) < SMALL or min(img.size) < THIN:
-            return None
-        if img.size[0] * img.size[1] > PIXELS_MAX:
-            return None
         img = ImageOps.exif_transpose(img)
         if img.mode in ("RGBA", "LA", "P", "PA"):  # a clear background would turn black
             clear = img.convert("RGBA")
