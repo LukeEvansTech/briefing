@@ -346,17 +346,19 @@ def kept(db: DB, saved: bool) -> list[dict[str, Any]]:
     rows = db.all(
         "SELECT "
         + ("CAST(b.key AS INTEGER)" if saved else "a.item_id")
-        + " AS id, a.fetched || ' ' || length(a.blocks) || ' ' || (a.brief IS NOT NULL) AS v"
+        + " AS id, a.fetched || ' ' || length(a.blocks) || ' ' || (a.brief IS NOT NULL) AS v,"
+        " i.version AS rating"
         + (
             " FROM fk_bookmarks b LEFT JOIN article_copies a ON a.item_id = CAST(b.key AS INTEGER)"
-            " WHERE b.saved = 1"
+            " LEFT JOIN items i ON i.id = CAST(b.key AS INTEGER) WHERE b.saved = 1"
             if saved
-            else " FROM article_copies a WHERE CAST(a.item_id AS TEXT)"
+            else " FROM article_copies a JOIN items i ON i.id = a.item_id WHERE CAST(a.item_id AS TEXT)"
             " NOT IN (SELECT key FROM fk_bookmarks WHERE saved = 1)"
         )
         + " ORDER BY 1 DESC"
     )
-    return [{"id": r["id"], "version": r["v"] or ""} for r in rows]
+    # The article response includes a vote even for feed text awaiting a full copy.
+    return [{"id": r["id"], "version": f"{r['v'] or 'pending'} {r['rating'] or 0}"} for r in rows]
 
 
 def queue_saved(db: DB) -> None:
@@ -536,4 +538,5 @@ def view(db: DB, copier: Copier | None, item_id: int) -> dict | None:
         "summary": json.loads(row["brief"]) if row is not None and row["brief"] else None,
         "blocks": blocks,
         "saved": bool(bookmarks.saved(db, [item_id])),
+        "rating": {key: item[key] for key in ("id", "vote", "version", "reasons")},
     }

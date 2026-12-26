@@ -14,5 +14,38 @@
       "text": "Invented text."
     }
   ],
-  "saved": false
+  "saved": false,
+  "rating": {
+    "id": 2,
+    "vote": 0,
+    "reasons": [],
+    "reasons_line": null,
+    "version": 1
+  },
+  "reason_words": [
+    {
+      "key": "not interested",
+      "word": "Not interested"
+    },
+    {
+      "key": "old news",
+      "word": "Old news"
+    },
+    {
+      "key": "thin",
+      "word": "Thin"
+    },
+    {
+      "key": "clickbait",
+      "word": "Clickbait"
+    },
+    {
+      "key": "repeat",
+      "word": "Repeat"
+    },
+    {
+      "key": "other",
+      "word": "Other"
+    }
+  ]
 }

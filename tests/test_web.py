@@ -601,6 +601,24 @@ def test_a_phone_registers_for_notifications_and_leaves(made):
     }
 
 
+def test_rating_from_an_article_keeps_the_reader_on_that_article(made):
+    client, db, settings = made
+    _, ids = built(db, settings)
+    path = f"/items/{ids[0]}"
+    rating = client.get(f"/api/v1{path}/article").json()["rating"]
+    page = client.get(path).text
+    assert "Was this story useful?" in page and f'action="{path}/vote"' in page
+    response = client.post(
+        f"{path}/vote",
+        data={"rating": "bad:thin", "version": rating["version"], "back": path},
+        follow_redirects=False,
+    )
+    assert response.headers["location"].startswith(path)
+    voted = client.get(f"/api/v1{path}/article").json()["rating"]
+    assert voted["vote"] == -1 and voted["reasons"] == ["thin"]
+    assert voted["version"] > rating["version"]
+
+
 def test_the_phone_fixtures_are_the_routes_answers(made):
     """``tests/fixtures/phone/*.json`` are this app's exact answers to invented stories; the
     phone app decodes copies of them. After a deliberate change:
@@ -716,6 +734,9 @@ def test_what_to_keep_offline_follows_the_editions_the_copies_and_the_saved(made
     assert set(articles) == set(ids) and not saved
     assert edition_["lead"] == db.one("SELECT title FROM items WHERE lead = 1")["title"]
     votes.vote(db, ids[0], "good", 1)
+    first_vote = recent()[1]
+    assert first_vote[ids[0]] != articles[ids[0]]
+    assert first_vote[ids[1]] == articles[ids[1]]
     bookmarks.put(db, ids[1], True)
     db.run("UPDATE article_copies SET brief = '{}' WHERE item_id = ?", ids[0])
     db.run("DELETE FROM article_copies WHERE item_id = ?", ids[2])
@@ -723,10 +744,15 @@ def test_what_to_keep_offline_follows_the_editions_the_copies_and_the_saved(made
     assert voted["version"] != edition_["version"]
     db.run("UPDATE days SET mail_state = 'sent'")  # the line under the edition says so
     assert recent()[0][0]["version"] != voted["version"]
-    assert set(now) == {ids[0]} and now[ids[0]] != articles[ids[0]]
+    assert set(now) == {ids[0]} and now[ids[0]] != first_vote[ids[0]]
     assert saved == {ids[1]: articles[ids[1]]}
+    votes.vote(db, ids[1], "good", 1)
+    voted_copy = recent()[2][ids[1]]
+    assert voted_copy != saved[ids[1]]
     db.run("DELETE FROM article_copies")  # saved, and its copy is still to be made again
-    assert recent()[1:] == ({}, {ids[1]: ""})
+    assert recent()[1:] == ({}, {ids[1]: "pending 2"})
+    votes.vote(db, ids[1], "good", 2)
+    assert recent()[2][ids[1]] != "pending 2"
     db.run("UPDATE items SET day = '2020-01-01'")
     db.run("UPDATE days SET day = '2020-01-01'")
     assert recent()[0] == []

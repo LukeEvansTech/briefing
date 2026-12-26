@@ -68,5 +68,38 @@
       "text": "Version 3 is not affected, but its support ends in March and the project asks everyone who still runs it to move before then. A tool that moves the settings across comes with 4.2."
     }
   ],
-  "saved": false
+  "saved": false,
+  "rating": {
+    "id": 1,
+    "vote": 0,
+    "reasons": [],
+    "reasons_line": null,
+    "version": 1
+  },
+  "reason_words": [
+    {
+      "key": "not interested",
+      "word": "Not interested"
+    },
+    {
+      "key": "old news",
+      "word": "Old news"
+    },
+    {
+      "key": "thin",
+      "word": "Thin"
+    },
+    {
+      "key": "clickbait",
+      "word": "Clickbait"
+    },
+    {
+      "key": "repeat",
+      "word": "Repeat"
+    },
+    {
+      "key": "other",
+      "word": "Other"
+    }
+  ]
 }

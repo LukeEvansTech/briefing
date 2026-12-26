@@ -22,15 +22,7 @@
     {% else %}
     {#- the group names the story, so a screen reader says which one each thumb is for -#}
     <div class="row" role="group" aria-label="Vote on: {{ i.title }}">
-      {{ p.rating("/items/" ~ i.id ~ "/vote", i.vote or "", reasons, i.reasons.split(","), fields={"version": i.version, "back": here}) }}
-      {#- a Bad with no reason (the API allows one) has no reason to press again -#}
-      {%- if i.vote == "bad" and not i.reasons %}
-      <form method="post" action="/items/{{ i.id }}/vote">
-        <input type="hidden" name="version" value="{{ i.version }}">
-        <input type="hidden" name="back" value="{{ here }}">
-        {{ p.button("Clear Bad", name="rating", value="bad") }}
-      </form>
-      {%- endif %}
+      {{ rating(i, here) }}
       {%- if day_link and i.day %}<a class="btn" href="/days/{{ i.day }}?item={{ i.id }}">{{ (i.day | dayname) }}</a>{% endif %}
     </div>
     {% endif %}
@@ -55,4 +47,16 @@
   {{ p.text("q", "Search everything", q, type="search", grow=true, id="everything") }}
   {{ p.buttons(label="Search") }}
 </form>
+{%- endmacro -%}
+
+{%- macro rating(i, here) -%}
+      {{ p.rating("/items/" ~ i.id ~ "/vote", i.vote or "", reasons, i.reasons.split(","), fields={"version": i.version, "back": here}) }}
+      {#- a Bad with no reason (the API allows one) has no reason to press again -#}
+      {%- if i.vote == "bad" and not i.reasons %}
+      <form method="post" action="/items/{{ i.id }}/vote">
+        <input type="hidden" name="version" value="{{ i.version }}">
+        <input type="hidden" name="back" value="{{ here }}">
+        {{ p.button("Clear Bad", name="rating", value="bad") }}
+      </form>
+      {%- endif %}
 {%- endmacro -%}

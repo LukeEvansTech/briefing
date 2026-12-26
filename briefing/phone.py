@@ -191,7 +191,12 @@ def mount(app: Any, db: DB, copier: copies.Copier, tz: str) -> None:
         found = copies.view(db, copier if guard.opened_by_person(request) else None, item_id)
         if found is None:
             raise api.Problem(404, "This story is no longer here.")
-        return {**found, "at": api.iso(found["at"])}
+        return {
+            **found,
+            "at": api.iso(found["at"]),
+            "rating": _vote(found["rating"]),
+            "reason_words": _reason_words(),
+        }
 
     @app.get(f"{api.PREFIX}/items/{{item_id}}/pictures/{{name}}")
     def _article_picture(item_id: int, name: str, request: Request) -> Response:
@@ -244,4 +249,6 @@ def mount(app: Any, db: DB, copier: copies.Copier, tz: str) -> None:
             "editions": view.recent(db, since.isoformat()),
             "articles": copies.kept(db, saved=False),
             "saved": copies.kept(db, saved=True),
+            # Includes removals, and re-saving the same article at the top of the list.
+            "saved_at": db.one("SELECT MAX(at) FROM fk_bookmarks")[0],
         }

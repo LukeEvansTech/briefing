@@ -1,8 +1,9 @@
 {#- One story to read: the summary made from its article, then the article. Every word is escaped
   text and every picture is served here; the publisher is only reached by the button. -#}
 {%- extends "page.html" -%}
+{%- from "_items.html" import rating with context -%}
 {%- block title %}{{ a.title }}{% endblock -%}
-{%- block head %}{{ super() }}{% if a.waiting %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock -%}
+{%- block head %}{{ super() }}{% if a.waiting %}<script defer src="/article.js"></script>{% endif %}{% endblock -%}
 {%- block main -%}
 {{ p.page_head(a.title, level=1, wrap=true, sub=a.source ~ " · " ~ (a.at | local)) }}
 <div class="row">
@@ -16,7 +17,11 @@
 <p class="notice" role="status">{{ a.notice }}</p>
 {%- endif %}
 {%- if a.waiting %}
-<p class="notice" role="status">{{ a.waiting }}…</p>
+<p class="notice" data-article="/api/v1/items/{{ a.id }}/article">
+  <span role="status">{{ a.waiting }}…</span>
+  {# A new document is needed even when the link gains a #summary fragment. #}
+  <a href="/items/{{ a.id }}?updated={{ 2 if request.query_params.get('updated') == '1' else 1 }}">Check again</a>
+</p>
 {%- endif %}
 {%- if a.summary %}
 <section class="panel" aria-labelledby="summary">
@@ -61,4 +66,10 @@
   {%- endfor %}
 </article>
 {%- endif %}
+<section class="panel" id="item-{{ a.id }}">
+  {{ p.panel_head("Was this story useful?") }}
+  <div class="pad row" role="group" aria-label="Vote on: {{ a.title }}">
+    {{ rating(a.rating, "/items/" ~ a.id) }}
+  </div>
+</section>
 {%- endblock -%}
