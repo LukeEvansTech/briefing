@@ -601,6 +601,24 @@ def test_a_phone_registers_for_notifications_and_leaves(made):
     }
 
 
+def test_rating_from_an_article_keeps_the_reader_on_that_article(made):
+    client, db, settings = made
+    _, ids = built(db, settings)
+    path = f"/items/{ids[0]}"
+    rating = client.get(f"/api/v1{path}/article").json()["rating"]
+    page = client.get(path).text
+    assert "Was this story useful?" in page and f'action="{path}/vote"' in page
+    response = client.post(
+        f"{path}/vote",
+        data={"rating": "bad:thin", "version": rating["version"], "back": path},
+        follow_redirects=False,
+    )
+    assert response.headers["location"].startswith(path)
+    voted = client.get(f"/api/v1{path}/article").json()["rating"]
+    assert voted["vote"] == -1 and voted["reasons"] == ["thin"]
+    assert voted["version"] > rating["version"]
+
+
 def test_the_phone_fixtures_are_the_routes_answers(made):
     """``tests/fixtures/phone/*.json`` are this app's exact answers to invented stories; the
     phone app decodes copies of them. After a deliberate change:

@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from fieldkit import (
     api,
@@ -210,6 +210,10 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
     def search(request: Request, q: str = ""):
         found = view.search(db, q, page_number(request))
         return page(request, "search.html", "today", q=q, **found)
+
+    @app.get("/article.js")
+    def article_script():
+        return FileResponse(HERE / "article.js", media_type="application/javascript")
 
     @app.get("/items/{item_id}", response_class=HTMLResponse)
     def article(request: Request, item_id: int):

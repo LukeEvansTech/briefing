@@ -536,4 +536,5 @@ def view(db: DB, copier: Copier | None, item_id: int) -> dict | None:
         "summary": json.loads(row["brief"]) if row is not None and row["brief"] else None,
         "blocks": blocks,
         "saved": bool(bookmarks.saved(db, [item_id])),
+        "rating": {key: item[key] for key in ("id", "vote", "version", "reasons")},
     }
