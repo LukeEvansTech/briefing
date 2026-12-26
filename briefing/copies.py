@@ -220,7 +220,7 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
         return
 
     def download(url: str) -> bytes:
-        with net.open_public(url, timeout=15) as r:
+        with net.open_public(url, timeout=15, deadline=feeds.SECONDS) as r:
             return feeds.body_of(r, feeds.PICTURE_MAX)
 
     fetch = get or download
