@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET  # nosec B405: expat refuses entity expansion
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any, Callable, Sequence
+from xml.parsers import expat
 
 from fieldkit import net
 from fieldkit.runs import FORMAT
@@ -35,6 +36,22 @@ FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds re
 # Entries made from one feed, the newest of more: far above what fetch.store takes from a read, and
 # an 8 MB feed holds this many only when its entries are under 800 bytes each
 ENTRIES_MAX = 10_000
+# What one XML feed may hold, counted while it is read (``_Counts``):
+# Elements: ENTRIES_MAX entries of 50 each, where a rich entry has a few dozen. An 8 MB feed holds
+# this many only when its elements take under 16 bytes each, and <title>T</title> takes 16
+ELEMENTS_MAX = 500_000
+# Elements inside elements: an entry's own are 5 or 6 deep; the rest is for an article written as
+# elements (Atom's xhtml), where reader.DEPTH_MAX allows a whole page 100
+DEPTH_MAX = 200
+# Characters of one name with its namespace: the namespaces in common use are under 100
+NAME_MAX = 1000
+# Different names of elements and attributes: RSS, Atom and their usual extensions come to a few
+# hundred, and all of HTML and SVG adds under 1,000
+NAMES_MAX = 5000
+# Bytes of one tag or comment: room for a picture of 1.5 MB written into its address (base64 makes
+# 2 MB of it). Text between tags is no part of a tag and has only FEED_MAX
+MARKUP_MAX = 2_100_000
+PIECE = 65_536  # bytes given to the parser at a time
 PAGE_MAX = 2_000_000
 SKIP = {
     "script",
@@ -281,12 +298,77 @@ def _json_date(item: dict[str, Any]) -> Any:
     return item.get("date_published") or item.get("date_modified")
 
 
+class _Counts:
+    """What an XML feed holds, counted while it is read: FeedError at the first count over its
+    limit. Nothing of the feed is kept but its names, so this comes before the tree is built."""
+
+    def __init__(self) -> None:
+        self.elements = 0
+        self.names: set[tuple[str, str]] = set()  # (namespace, name as written)
+        self.spaces: dict[str, list[str]] = {}  # prefix: the namespaces it stands for, last wins
+        self.open: list[list[str]] = []  # the prefixes each open element declares
+
+    def read(self, body: bytes) -> None:
+        # A parser with no namespaces of its own gives the names as written, so ``name`` measures
+        # one with its namespace before the two are ever put together
+        p = expat.ParserCreate()
+        p.SetReparseDeferralEnabled(False)  # a tag is handed over with the piece that ends it
+        p.ordered_attributes = True
+        p.StartElementHandler = self.start
+        p.EndElementHandler = self.end
+        p.EntityDeclHandler = self.entity
+        p.AttlistDeclHandler = self.attribute
+        for at in range(0, len(body), PIECE):
+            piece = body[at : at + PIECE]
+            p.Parse(piece, False)
+            if at + len(piece) - p.CurrentByteIndex > MARKUP_MAX:  # since the last whole one
+                raise FeedError("feed over the limit on the size of a tag")
+
+    def start(self, tag: str, attrs: list[str]) -> None:
+        self.elements += 1
+        if self.elements > ELEMENTS_MAX:
+            raise FeedError("feed over the limit on elements")
+        if len(self.open) >= DEPTH_MAX:
+            raise FeedError("feed over the limit on elements inside elements")
+        declared = []
+        for name, value in zip(attrs[::2], attrs[1::2]):
+            if name == "xmlns" or name.startswith("xmlns:"):
+                self.spaces.setdefault(name[6:], []).append(value)
+                declared.append(name[6:])
+        self.open.append(declared)
+        for name in (tag, *attrs[::2]):
+            self.name(name)
+
+    def name(self, name: str) -> None:
+        # An attribute with no prefix has no namespace: taking the default one only counts it
+        # once more for each default namespace it is used under
+        spaces = self.spaces.get(name.partition(":")[0] if ":" in name else "")
+        space = spaces[-1] if spaces else ""
+        if len(space) + len(name) > NAME_MAX:
+            raise FeedError("feed over the limit on the length of a name")
+        self.names.add((space, name))
+        if len(self.names) > NAMES_MAX:
+            raise FeedError("feed over the limit on different names")
+
+    def end(self, _tag: str) -> None:
+        for prefix in self.open.pop():
+            self.spaces[prefix].pop()
+
+    def entity(self, *_declared: Any) -> None:
+        raise FeedError("not a feed: it declares entities")
+
+    def attribute(self, *declared: Any) -> None:
+        if declared[3] is not None:  # the default; a plain declaration gives none
+            raise FeedError("not a feed: it declares attribute values")
+
+
 def parse_xml(body: bytes, base: str) -> list[Entry]:
     if b"<!ENTITY" in body:  # no feed needs its own entities; refuse them outright
         raise FeedError("not a feed: it declares entities")
     try:
+        _Counts().read(body)
         root = ET.fromstring(body)  # nosec B314: see the import
-    except ET.ParseError:
+    except (expat.ExpatError, ET.ParseError):
         raise FeedError("not a feed: the XML does not parse") from None
     kind = _local(root.tag)
     out: list[Entry | None] = []
