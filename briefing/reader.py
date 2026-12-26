@@ -216,6 +216,9 @@ def _site(url: str) -> str:
     return ".".join((urllib.parse.urlsplit(url).hostname or "").split(".")[-2:])
 
 
+NOT_KEPT = (".svg", ".ico", ".avif")  # not in copies.FORMATS: the next address is tried
+
+
 def _image(node: _Node, base: str) -> str:
     """The https address of an ``img`` or ``picture``, or '' for none, an icon, a tracker, or an
     advertisement or badge (a picture that links to another site than its own and the page's)."""
@@ -226,14 +229,16 @@ def _image(node: _Node, base: str) -> str:
     sets = [a.get("data-srcset", ""), a.get("srcset", "")]
     if node.tag == "picture":
         sets += [
-            s.attrs.get("data-srcset") or s.attrs.get("srcset", "") for s in node.find("source")
+            s.attrs.get("data-srcset") or s.attrs.get("srcset", "")
+            for s in node.find("source")
+            if s.attrs.get("type", "").strip().lower() != "image/avif"  # not in copies.FORMATS
         ]
     given = [a.get(k, "") for k in ("data-src", "data-lazy-src", "data-original", "src")]
     for found in [_srcset(s) for s in sets if s] + given:
         url = web_link(found, base) if found and not found.startswith("data:") else ""
         if url.startswith("http://"):  # most sites answer https for an old http address
             url = "https://" + url[7:]
-        if url and len(url) <= 2000 and not url.split("?")[0].lower().endswith((".svg", ".ico")):
+        if url and len(url) <= 2000 and not url.split("?")[0].lower().endswith(NOT_KEPT):
             link = next((n for n in _chain(node) if n.tag == "a"), None)
             to = web_link(link.attrs.get("href", ""), base) if link else ""
             return "" if to and _site(to) not in (_site(base), _site(url)) else url
