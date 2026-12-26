@@ -23,7 +23,7 @@ from fieldkit import markdown, net
 
 from . import reddit
 from .config import Settings
-from .feeds import PAGE_MAX, FeedError, Page, body_of, page_images, squash, web_link
+from .feeds import PAGE_MAX, SECONDS, FeedError, Page, body_of, page_images, squash, web_link
 
 Block = dict[str, Any]
 ARTICLE_MAX = 12_000  # characters of an article given to the model
@@ -569,7 +569,7 @@ def read_page(url: str, opener: Opener | None = None) -> Page:
     if not web_link(url):
         raise FeedError("not an http(s) address")
     try:
-        with (opener or net.open_public)(url, timeout=30) as r:
+        with (opener or net.open_public)(url, timeout=30, deadline=SECONDS) as r:
             if r.headers.get("Content-Type") and r.headers.get_content_type() not in PAGES:
                 raise FeedError(NO_PAGE)
             body, final = body_of(r, PAGE_MAX), web_link(r.geturl())

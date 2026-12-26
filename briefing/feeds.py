@@ -463,7 +463,8 @@ SECONDS = 60  # a whole download: a timeout alone starts again with every byte t
 
 
 def body_of(r: Any, limit: int, seconds: float = SECONDS) -> bytes:
-    """Up to ``limit`` bytes of an open response, or TimeoutError when it takes too long."""
+    """Up to ``limit`` bytes of an open response, or TimeoutError when it takes too long. The
+    ``deadline`` given to ``net.open_public`` covers what comes before the body as well."""
     out, end = bytearray(), time.monotonic() + seconds
     while len(out) < limit and (part := r.read1(min(65_536, limit - len(out)))):
         out += part
@@ -476,9 +477,8 @@ Opener = Callable[[urllib.request.Request, float], Any]
 
 
 def _open(req: urllib.request.Request, timeout: float) -> Any:
-    # shortcut: fieldkit's open_public takes no extra headers, so a conditional GET uses its
-    # public-address opener directly; move to a public helper when fieldkit gains headers.
-    return net._OPENER.open(req, timeout=timeout)  # pylint: disable=protected-access
+    headers = {**dict(req.header_items()), "Referer": ""}  # empty: none is sent
+    return net.open_public(req.full_url, timeout=timeout, headers=headers, deadline=SECONDS)
 
 
 def fetch(
@@ -493,10 +493,9 @@ def fetch(
         "Accept": "application/rss+xml, application/atom+xml, application/feed+json, "
         "application/xml;q=0.9, */*;q=0.5",
     }
-    if etag:
-        headers["If-None-Match"] = etag
-    if modified:
-        headers["If-Modified-Since"] = modified
+    for name, value in (("If-None-Match", etag), ("If-Modified-Since", modified)):
+        if value and value.isprintable():  # fieldkit sends no control character
+            headers[name] = value
     req = urllib.request.Request(net.ascii_url(url), headers=headers)
     try:
         with opener(req, 30) as resp:
@@ -549,7 +548,7 @@ PICTURE_MAX = 5_000_000
 
 
 def _picture(link: str, limit: int, timeout: int) -> bytes:
-    with net.open_public(link, timeout=timeout) as r:
+    with net.open_public(link, timeout=timeout, deadline=SECONDS) as r:
         return body_of(r, limit)
 
 
