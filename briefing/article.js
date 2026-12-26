@@ -11,11 +11,13 @@ async function checkArticle(panel) {
     if (signal.aborted) return;
     try {
       const response = await fetch(panel.dataset.article, {
-        signal,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
         cache: "no-store",
       });
+      if ([408, 429].includes(response.status) || response.status >= 500) continue;
       if (!response.ok) break;
       const update = await response.json();
+      if (signal.aborted) return;
       if (update.waiting) {
         status.textContent = update.waiting + "…";
         continue;
@@ -25,14 +27,23 @@ async function checkArticle(panel) {
         ? "Read summary"
         : "Open updated article";
       if (update.summary) link.hash = "summary";
+      panel.removeAttribute("data-article");
       return;
     } catch {
+      // A dropped connection or a timeout can recover within the same six tries.
       if (signal.aborted) return;
-      break;
     }
   }
   status.textContent = "The article may still be updating.";
 }
 
-const waitingArticle = document.querySelector("[data-article]");
-if (waitingArticle) checkArticle(waitingArticle);
+function checkPendingArticle() {
+  const panel = document.querySelector("[data-article]");
+  if (panel) checkArticle(panel);
+}
+
+checkPendingArticle();
+window.addEventListener("pageshow", (event) => {
+  // A page restored from the back-forward cache keeps its aborted controller.
+  if (event.persisted) checkPendingArticle();
+});

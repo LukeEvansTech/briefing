@@ -75,13 +75,17 @@ def test_pending_article_keeps_the_text_and_refreshes_only_its_status(made, fill
         page = client.get(f"/items/{item}").text
         assert FEED in page and "http-equiv" not in page
         assert f'data-article="/api/v1/items/{item}/article"' in page
-        assert f'href="/items/{item}">Check again' in page
+        check = f"/items/{item}?updated=1"
+        assert f'href="{check}">Check again' in page
+        retry = client.get(check).text
+        assert f'href="/items/{item}?updated=2">Check again' in retry
         assert client.get("/article.js").status_code == 200
     finally:
         filler.gate.set()
         client.app.state.copier.wait()
-    ready = client.get(f"/items/{item}").text
-    assert "data-article=" not in ready and "Why it matters" in ready
+    ready = client.get(f"{check}#summary").text
+    assert 'id="summary"' in ready and "Why it matters" in ready
+    assert "data-article=" not in ready
 
 
 def test_a_stored_copy_is_shown_when_the_days_number_is_used_up(made, filler, monkeypatch):

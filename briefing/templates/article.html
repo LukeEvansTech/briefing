@@ -19,7 +19,8 @@
 {%- if a.waiting %}
 <p class="notice" data-article="/api/v1/items/{{ a.id }}/article">
   <span role="status">{{ a.waiting }}…</span>
-  <a href="/items/{{ a.id }}">Check again</a>
+  {# A new document is needed even when the link gains a #summary fragment. #}
+  <a href="/items/{{ a.id }}?updated={{ 2 if request.query_params.get('updated') == '1' else 1 }}">Check again</a>
 </p>
 {%- endif %}
 {%- if a.summary %}

@@ -734,6 +734,9 @@ def test_what_to_keep_offline_follows_the_editions_the_copies_and_the_saved(made
     assert set(articles) == set(ids) and not saved
     assert edition_["lead"] == db.one("SELECT title FROM items WHERE lead = 1")["title"]
     votes.vote(db, ids[0], "good", 1)
+    first_vote = recent()[1]
+    assert first_vote[ids[0]] != articles[ids[0]]
+    assert first_vote[ids[1]] == articles[ids[1]]
     bookmarks.put(db, ids[1], True)
     db.run("UPDATE article_copies SET brief = '{}' WHERE item_id = ?", ids[0])
     db.run("DELETE FROM article_copies WHERE item_id = ?", ids[2])
@@ -741,10 +744,15 @@ def test_what_to_keep_offline_follows_the_editions_the_copies_and_the_saved(made
     assert voted["version"] != edition_["version"]
     db.run("UPDATE days SET mail_state = 'sent'")  # the line under the edition says so
     assert recent()[0][0]["version"] != voted["version"]
-    assert set(now) == {ids[0]} and now[ids[0]] != articles[ids[0]]
+    assert set(now) == {ids[0]} and now[ids[0]] != first_vote[ids[0]]
     assert saved == {ids[1]: articles[ids[1]]}
+    votes.vote(db, ids[1], "good", 1)
+    voted_copy = recent()[2][ids[1]]
+    assert voted_copy != saved[ids[1]]
     db.run("DELETE FROM article_copies")  # saved, and its copy is still to be made again
-    assert recent()[1:] == ({}, {ids[1]: ""})
+    assert recent()[1:] == ({}, {ids[1]: "pending 2"})
+    votes.vote(db, ids[1], "good", 2)
+    assert recent()[2][ids[1]] != "pending 2"
     db.run("UPDATE items SET day = '2020-01-01'")
     db.run("UPDATE days SET day = '2020-01-01'")
     assert recent()[0] == []
