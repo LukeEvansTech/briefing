@@ -5,8 +5,10 @@ The edition makes a copy of every story it shows; any other story's is made when
 opened. A copy is made in steps that can each be done again: the page is read, the model writes
 the summary, the pictures are fetched. A step that fails leaves a copy that says so, and is
 tried again when the story is opened later: after an hour, then after twice as long each time,
-since a phone opens them all to keep them. A copy is deleted after ``DAYS`` unless its story is
-saved, and a saved article is never read again.
+since a phone opens them all to keep them. Opening stories starts at most ``OPENED_MAX`` copies a
+day, and none while ``MAKING_MAX`` are being made or wait their turn; the story is then shown with
+what is stored. A copy is deleted after ``DAYS`` unless its story is saved, and a saved article is
+never read again.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, NamedTuple
+from zoneinfo import ZoneInfo
 
 from fieldkit import api, archive, bookmarks, net, retention, runs
 from fieldkit.db import DB
@@ -35,6 +38,13 @@ log = logging.getLogger(__name__)
 PageReader = Callable[[str], str]
 AGAIN = dt.timedelta(hours=1)  # the first wait before a step that failed is tried again
 DAYS = 14  # how long a copy is kept
+# Copies started in one day by opening stories, those tried again included: four times the picks of
+# an edition, which makes its own copies and is not counted. The saved are not counted either.
+OPENED_MAX = 100
+# Copies being made or waiting, each a thread: four rounds of the three made at a time, so the last
+# is ready a few minutes after it was asked for.
+MAKING_MAX = 12
+OPENED = "copies_opened"  # the key the day's number is stored under
 ANSWER = 4000  # the model's output budget
 SENTENCE_MAX, PART_MAX, POINTS_MAX = 300, 600, 5
 WIDE, TALL = 1200, 4000  # a stored picture's most pixels: a phone's width, and a long chart
@@ -383,7 +393,8 @@ def listed(db: DB, keys: list[str]) -> list[dict[str, Any]]:
 
 class Copier:
     """Makes the copies of stories as they are opened, away from the request that asked: a page
-    and a model take longer than a phone waits. One at a time for each story, three in all."""
+    and a model take longer than a phone waits. One at a time for each story, three in all, and at
+    most ``MAKING_MAX`` with those that wait."""
 
     def __init__(self, db: DB, s: Settings) -> None:
         self.db, self.s = db, s
@@ -392,15 +403,31 @@ class Copier:
         self._room = threading.Semaphore(3)
 
     def open(self, item: Any) -> bool:
-        """Start what the story's copy still needs; whether it is being made now."""
+        """Start what the story's copy still needs; whether it is being made now. Past a limit
+        nothing is started, but a saved story is not held to the day's number."""
         with self._lock:
             if item["id"] in self._busy:
                 return True
-            if not due(self.db, item["id"]):
+            if not due(self.db, item["id"]) or len(self._busy) >= MAKING_MAX:
+                return False
+            if not bookmarks.saved(self.db, [item["id"]]) and not self._count():
                 return False
             made = threading.Thread(target=self._make, args=(dict(item),), daemon=True)
             self._busy[item["id"]] = made
         made.start()
+        return True
+
+    def _count(self) -> bool:
+        """Count one more copy started today, or False when the day has had its ``OPENED_MAX``. A
+        day is the owner's, as an edition's is. It is stored, so a restart goes on counting. The
+        caller holds the lock."""
+        here = runs.parse(runs.now()).astimezone(ZoneInfo(self.s.common.timezone))
+        day = here.date().isoformat()
+        had = self.db.get(OPENED, None)
+        started = had["started"] if had and had["day"] == day else 0
+        if started >= OPENED_MAX:
+            return False
+        self.db.put(OPENED, {"day": day, "started": started + 1})
         return True
 
     def open_saved(self) -> None:
@@ -492,6 +519,8 @@ def view(db: DB, copier: Copier | None, item_id: int) -> dict | None:
             waiting = "Fetching the article"
         elif row is not None:
             notice = f"The full article was not available: {row['missing']}.{this}"
+        elif copier is not None:  # past a limit
+            notice = f"The full article is not copied yet. Open the story again later.{this}"
     original = (row["url"] if row is not None else "") or item["url"]
     post = bool(reader.POST.match(item["url"]))
     return {

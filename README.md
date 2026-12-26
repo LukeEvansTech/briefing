@@ -33,7 +33,9 @@ items up and down.
   about a kit entry that an alert or an edition's urgent story named in the last 7 days.
 - **Article pages**: a story opens here, with a summary (the main points, why it matters, what to
   know), a button to the original, and the article's own text and pictures. The edition keeps a
-  copy of every story it shows; any other story's is made when it is first opened. A Reddit
+  copy of every story it shows; any other story's is made when it is first opened. Opening stories
+  starts at most 100 copies a day, and none while 12 are being made or waiting: a story with no copy
+  then shows its feed's text and says so. Saved stories do not count towards the 100. A Reddit
   story's article is the post itself, or the page it links to when the post is only a link. When a
   page cannot be read (a paywall, a block), the page says so and shows the feed's text. A copy is
   deleted 14 days after it was made. Its pictures are kept when they are
