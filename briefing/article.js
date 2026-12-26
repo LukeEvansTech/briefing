@@ -14,7 +14,8 @@ async function checkArticle(panel) {
         signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
         cache: "no-store",
       });
-      if ([408, 429].includes(response.status) || response.status >= 500) continue;
+      if ([408, 429].includes(response.status) || response.status >= 500)
+        continue;
       if (!response.ok) break;
       const update = await response.json();
       if (signal.aborted) return;
