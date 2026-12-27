@@ -1,5 +1,5 @@
 """Command line: ``python -m briefing serve | fetch | sort | edition | mail | seed |
-push-test``."""
+push-test | push-forget DEVICE``."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
     e.add_argument("--dry-run", action="store_true", help="rank and list the picks, write nothing")
     m = sub.add_parser("mail", help="send a day's mail again")
     m.add_argument("--day", type=edition.valid_day, required=True)
+    sub.add_parser("push-forget", help="remove one phone by prefix").add_argument("device")
     sub.add_parser("push-test", help="one test alert to every phone signed up for alerts")
     sd = sub.add_parser("seed", help="import sources and texts from a JSON file")
     sd.add_argument("file", type=Path)
@@ -59,6 +60,10 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
         row = db.one("SELECT status FROM fetch_runs WHERE id = ?", run_id)
         print(f"fetch run {run_id}: {row['status']}")
         return 1 if row["status"] == "failed" else 0  # partial is a normal day: a dead feed
+    if args.cmd == "push-forget":
+        said = push.forget_device(db, args.device)
+        print(said)
+        return 0 if said == "removed" else 1
     if args.cmd == "push-test":
         print(push.report(push.test(db, s.common)))
         return 0
