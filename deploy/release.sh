@@ -59,9 +59,9 @@ tag="v$version"
 manifest="kubernetes/apps/custom/$app/app/helmrelease.yaml"
 
 # Remote branches are read by their full ref names, here and below.
-git -C "$root" fetch --quiet --tags origin refs/heads/main
+git -C "$root" fetch --quiet --tags origin +refs/heads/main:refs/remotes/origin/main
 commit="$(git -C "$root" rev-parse refs/remotes/origin/main)"
-git -C "$cluster" fetch --quiet origin refs/heads/main
+git -C "$cluster" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
 if ! git -C "$cluster" cat-file -e "refs/remotes/origin/main:$manifest" 2>/dev/null; then
 	echo "no $manifest in $cluster: is CLUSTER right, and is the app deployed yet?" >&2
 	exit 1
