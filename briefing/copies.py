@@ -21,7 +21,9 @@ import logging
 import re
 import sqlite3
 import threading
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from typing import Any, Callable, NamedTuple
 from warnings import filterwarnings
 from zoneinfo import ZoneInfo
@@ -238,6 +240,10 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
     def fetched(b: Block) -> bytes:
         try:
             return bytes(fetch(b["url"]))
+        except urllib.error.HTTPError as e:
+            with suppress(OSError):
+                e.close()
+            return b""
         except Exception:  # pylint: disable=broad-exception-caught
             return b""
 

@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET  # nosec B405: expat refuses entity expansion bombs
+from contextlib import suppress
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any, Callable, Sequence
@@ -526,6 +527,8 @@ def fetch(
             got_etag, got_mod = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
             final = web_link(resp.geturl(), for_base=True) if hasattr(resp, "geturl") else ""
     except urllib.error.HTTPError as e:
+        with suppress(OSError):
+            e.close()
         if e.code == 304:
             return Fetched(None, etag, modified)
         raise FeedError(f"HTTP {e.code}") from None
@@ -585,6 +588,10 @@ def picture(
     for link in links[:PICTURE_TRIES]:
         try:
             raw = get(link, limit=PICTURE_MAX, timeout=15)
+        except urllib.error.HTTPError as e:
+            with suppress(OSError):
+                e.close()
+            continue
         except Exception:  # pylint: disable=broad-exception-caught
             continue  # a picture is optional: no failure of its server may cost the article
         if raw and prepare:

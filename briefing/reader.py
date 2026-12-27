@@ -16,6 +16,7 @@ import re
 import textwrap
 import urllib.error
 import urllib.parse
+from contextlib import suppress
 from html.parser import HTMLParser
 from typing import Any, Callable, Iterable, Iterator
 
@@ -588,6 +589,8 @@ def read_page(url: str, opener: Opener | None = None) -> Page:
             body, final = body_of(r, PAGE_MAX), web_link(r.geturl(), for_base=True)
             charset = r.headers.get_content_charset()
     except urllib.error.HTTPError as e:
+        with suppress(OSError):
+            e.close()
         raise FeedError(f"HTTP {e.code}") from None
     except ValueError:
         raise FeedError("refused: not a public address") from None
