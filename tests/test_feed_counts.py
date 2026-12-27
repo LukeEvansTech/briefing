@@ -20,6 +20,24 @@ def titles(body):
     return [e.title for e in feeds.parse(body, SITE)]
 
 
+def test_a_parser_without_the_deferral_switch_still_counts(monkeypatch):
+    parser = feeds.expat.ParserCreate()
+
+    class Earlier:
+        def __getattr__(self, name):
+            if name == "SetReparseDeferralEnabled":
+                raise AttributeError(name)
+            return getattr(parser, name)
+
+        def __setattr__(self, name, value):
+            setattr(parser, name, value)
+
+    monkeypatch.setattr(feeds.expat, "ParserCreate", Earlier)
+    monkeypatch.setattr(feeds, "ELEMENTS_MAX", AROUND)
+    with pytest.raises(FeedError, match="limit on elements"):
+        feeds.parse(rss(ITEM), SITE)
+
+
 def test_a_feed_is_read_up_to_the_limit_on_elements(monkeypatch):
     monkeypatch.setattr(feeds, "ELEMENTS_MAX", AROUND + 3 * 4)
     assert titles(rss(ITEM * 4)) == ["T"] * 4

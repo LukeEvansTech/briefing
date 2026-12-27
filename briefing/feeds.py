@@ -322,7 +322,9 @@ class _Counts:
         # A parser with no namespaces of its own gives the names as written, so ``name`` measures
         # one with its namespace before the two are ever put together
         p = expat.ParserCreate()
-        p.SetReparseDeferralEnabled(False)  # a tag is handed over with the piece that ends it
+        # A tag is handed over with the piece that ends it. Early 3.12 has no switch.
+        if hasattr(p, "SetReparseDeferralEnabled"):
+            p.SetReparseDeferralEnabled(False)
         p.ordered_attributes = True
         p.StartElementHandler = self.start
         p.EndElementHandler = self.end
