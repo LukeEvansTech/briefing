@@ -429,12 +429,29 @@ class Copier:
                 return True
             if not due(self.db, item["id"]) or len(self._busy) >= MAKING_MAX:
                 return False
-            if not bookmarks.saved(self.db, [item["id"]]) and not self._count():
+            counted = not bookmarks.saved(self.db, [item["id"]])
+            if counted and not self._count():
                 return False
-            made = threading.Thread(target=self._make, args=(dict(item),), daemon=True)
-            self._busy[item["id"]] = made
-        made.start()
-        return True
+            try:
+                made = threading.Thread(target=self._make, args=(dict(item),), daemon=True)
+                self._busy[item["id"]] = made
+                made.start()
+            except (RuntimeError, OSError, MemoryError) as e:
+                self._busy.pop(item["id"], None)
+                log.warning("copy not started: %s", type(e).__name__)
+                if counted:
+                    self._refund()
+                return False
+            return True
+
+    def _refund(self) -> None:
+        """Undo the last charge under the same lock, even if midnight passed during start."""
+        try:
+            last = self.db.get(OPENED, None)
+            if last and last["started"]:
+                self.db.put(OPENED, {**last, "started": last["started"] - 1})
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.warning("copy count not restored: %s", type(e).__name__)
 
     def _count(self) -> bool:
         """Count one more copy started today, or False when the day has had its ``OPENED_MAX``. A

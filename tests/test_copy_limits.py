@@ -170,6 +170,29 @@ def test_the_number_starts_again_on_the_owners_next_day(settings, db, filler, mo
     assert filler.made == [first["id"], second["id"]]
 
 
+@pytest.mark.parametrize("saved", [False, True])
+def test_a_failed_start_leaves_room_for_another_try(settings, db, filler, monkeypatch, saved):
+    copier = copies.Copier(db, settings())
+    first, item_id = stories(db, 2)
+    assert copier.open(story(db, first))
+    copier.wait()
+    if saved:
+        bookmarks.put(db, item_id, True)
+    before = db.get(copies.OPENED, None)
+
+    def refused(_thread):
+        raise RuntimeError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", refused)
+        shown = copies.view(db, copier, item_id)
+        assert shown["waiting"] is None and shown["blocks"][0]["text"] == FEED
+    assert db.get(copies.OPENED, None) == before
+    assert copier.open(story(db, item_id))
+    copier.wait()
+    assert filler.made == [first, item_id]
+
+
 def test_many_stories_due_at_once_start_no_more_threads_than_may_wait(settings, db, filler):
     copier = copies.Copier(db, settings())
     kept, *due = (story(db, i) for i in stories(db, copies.MAKING_MAX + 6))
