@@ -22,6 +22,11 @@ jq -r "$2" <<<"$GH_ANSWER"
 """
 
 
+def test_sourcing_keeps_the_callers_shell_options():
+    line = 'set +eu; set +o pipefail; before=$SHELLOPTS; source "$1"; [[ $SHELLOPTS == "$before" ]]'
+    subprocess.run(["bash", "-c", line, "test", str(SCRIPT)], check=True)
+
+
 def call(tmp_path, answer, *args, created=""):
     """Source the script, call one of its functions; what it did, and what it asked gh."""
     gh, asked = tmp_path / "gh", tmp_path / "asked"

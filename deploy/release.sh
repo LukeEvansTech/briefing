@@ -9,7 +9,6 @@
 # a tag that exists is not made twice, and a cluster file already at the version is left alone.
 # CLUSTER names the cluster repository's checkout (default: ../talos-cluster).
 # Needs git, gh, docker (buildx), jq and python3.
-set -euo pipefail
 
 # The build of a tag at its commit: status, URL and conclusion, tab-separated, or three empty
 # fields. The conclusion comes last: `read` would close the gap an unfinished run leaves.
@@ -43,6 +42,7 @@ if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
 	return 0
 fi
 
+set -euo pipefail
 version="${1:-}"
 go="${2:-}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ -n "$go" && "$go" != "--yes" ]]; then
