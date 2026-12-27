@@ -84,6 +84,14 @@ class Entry:
     picture: str = ""  # the https address of its picture, when the source names one
 
 
+class Entries(list[Entry]):
+    """A feed's usable entries and whether the parser left other candidates out."""
+
+    def __init__(self, items: list[Entry | None], capped: bool) -> None:
+        super().__init__(item for item in items if item)
+        self.capped = capped
+
+
 @dataclass
 class Fetched:
     body: bytes | None  # None: not modified since the last read
@@ -281,15 +289,15 @@ def _atom_link(entry: ET.Element, base: str) -> str:
     return ""
 
 
-def _newest(found: list[Any], when: Callable[[Any], Any]) -> list[Any]:
-    """The entries to read, as the feed holds them: all of them up to ``ENTRIES_MAX``. Of more,
+def _newest(found: list[Any], when: Callable[[Any], Any]) -> tuple[list[Any], bool]:
+    """The entries and whether any were omitted. Up to ``ENTRIES_MAX``, all in order. Of more,
     the newest by their date (``when``), then those with none in feed order, as
     ``fetch.newest_first`` has them: a feed may list its oldest entry first."""
     if len(found) <= ENTRIES_MAX:
-        return found
+        return found, False
     dates = [stamp(when(e)) or "" for e in found]  # "" sorts last, and ties keep feed order
     order = sorted(range(len(found)), key=dates.__getitem__, reverse=True)
-    return [found[n] for n in order[:ENTRIES_MAX]]
+    return [found[n] for n in order[:ENTRIES_MAX]], True
 
 
 ATOM_DATE = ("published", "updated")
@@ -377,7 +385,8 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     if kind == "feed":  # Atom
         feed_base = _based(root, base)
         entries = [c for c in root if _local(c.tag) == "entry"]
-        for e in _newest(entries, lambda c: _text(c, *ATOM_DATE)):
+        chosen, capped = _newest(entries, lambda c: _text(c, *ATOM_DATE))
+        for e in chosen:
             author = _child(e, "author")
             title, title_html = _atom(e, "title")
             text, text_html = _atom(e, "summary", "content")
@@ -397,7 +406,8 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
         channel = _child(root, "channel")
         holders = [root] + ([channel] if channel is not None else [])
         items = [c for h in holders for c in h if _local(c.tag) == "item"]
-        for e in _newest(items, lambda c: _text(c, *RSS_DATE)):
+        chosen, capped = _newest(items, lambda c: _text(c, *RSS_DATE))
+        for e in chosen:
             link = web_link(_text(e, "link"), base)
             about = next((v for k, v in e.attrib.items() if _local(k) == "about"), "")
             guid = _text(e, "guid") or about
@@ -417,7 +427,7 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
             )
     else:
         raise FeedError("not a feed: no rss, rdf or feed element")
-    return [e for e in out if e]
+    return Entries(out, capped)
 
 
 def _json_text(value: Any) -> str:
@@ -437,7 +447,7 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
     items = data.get("items")
     if not isinstance(items, list):
         raise FeedError("not a feed: a JSON Feed with no items list")
-    items = _newest([i for i in items if isinstance(i, dict)], _json_date)
+    items, capped = _newest([i for i in items if isinstance(i, dict)], _json_date)
     out: list[Entry | None] = []
     for i in items:
         authors = i.get("authors") or ([i["author"]] if isinstance(i.get("author"), dict) else [])
@@ -458,7 +468,7 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
                 text_html=is_html,
             )
         )
-    return [e for e in out if e]
+    return Entries(out, capped)
 
 
 def parse(body: bytes, base: str = "") -> list[Entry]:

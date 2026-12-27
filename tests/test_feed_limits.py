@@ -148,6 +148,21 @@ def test_undated_entries_over_the_limit_come_last_in_feed_order(kind, monkeypatc
     assert [e.title for e in feeds.parse(feed(kind, mixed), FEED)] == ["T2", "T1", "U0", "U1"]
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_parser_cap_is_reported_even_if_no_item_is_recent(kind, settings, db, monkeypatch):
+    monkeypatch.setattr(feeds, "ENTRIES_MAX", 2)
+    sid = data.source(db, url=FEED)
+    old = "2001-01-01T00:00:00Z"
+    body = feed(kind, [("one", "One", old), ("two", "Two", old), ("three", "Three", "")])
+    s = settings()
+    reader = fetch.Reader(s, opener=lambda *_: data.Resp(body, {"ETag": "v1"}))
+    fetch.run(db, s, reader=reader)
+    row = db.one("SELECT capped, etag FROM sources WHERE id = ?", sid)
+    assert "newest 2 feed entries" in row["capped"]
+    assert row["etag"] == "v1"
+    assert not db.all("SELECT id FROM items WHERE source_id = ?", sid)
+
+
 def test_a_read_of_a_feed_over_the_limit_still_stores_the_newest(settings, db, monkeypatch):
     s = settings()
     sid = data.source(db, url=FEED)
