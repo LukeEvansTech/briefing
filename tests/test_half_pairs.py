@@ -8,6 +8,7 @@ from briefing import copies, edition, feeds, fetch, letter, models
 
 from . import data
 from .test_edition import ranker, sorted_items
+from .test_feed_limits import FEED, SITE, feed
 from .test_feeds import rss
 
 
@@ -101,6 +102,24 @@ def test_a_json_feed_entry_with_half_a_pair_is_stored_with_the_rest(settings, db
     ]
     assert db.one("SELECT last_error FROM sources WHERE id = ?", sid)["last_error"] is None
     assert db.one("SELECT status FROM fetch_runs")["status"] == "success"
+
+
+def test_a_json_feed_decodes_unused_metadata_only_once(monkeypatch):
+    item = {"url": "/story\ud83dq", "_extra": [[n, [n]] for n in range(500)]}
+    data_in = json.loads(feed("json", []))
+    data_in["items"].append(item)
+    body = json.dumps(data_in).encode()
+    loads = json.loads
+    reads = []
+
+    def read(raw):
+        reads.append(len(raw))
+        return loads(raw)
+
+    monkeypatch.setattr(json, "loads", read)
+    (entry,) = feeds.parse(body, FEED)
+    assert entry.url == SITE + "story?q"
+    assert reads == [len(body)]
 
 
 def test_an_rss_entry_never_gives_half_a_pair():
