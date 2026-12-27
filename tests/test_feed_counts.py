@@ -100,6 +100,18 @@ def test_a_namespace_ends_with_the_element_that_declares_it():
     }
 
 
+@pytest.mark.parametrize("offset", [0, 1, 8, 22])
+@pytest.mark.parametrize("markup", ['<image url="{}"/>', "<!--{}-->"])
+def test_the_last_byte_of_a_tag_counts_in_every_piece(monkeypatch, offset, markup):
+    monkeypatch.setattr(feeds, "PIECE", 23)
+    monkeypatch.setattr(feeds, "MARKUP_MAX", 96)
+    room = feeds.MARKUP_MAX - len(markup.format(""))
+    before = " " * offset
+    assert titles(rss(before + markup.format("x" * room) + ITEM)) == ["T"]
+    with pytest.raises(FeedError, match="size of a tag"):
+        feeds.parse(rss(before + markup.format("x" * (room + 1)) + ITEM), SITE)
+
+
 @pytest.mark.parametrize("markup", ['<image url="{}"/>', "<!--{}-->"])
 def test_a_tag_or_comment_has_a_size_limit(markup):
     picture = "x" * 2_000_000  # 1.5 MB in base64

@@ -330,11 +330,14 @@ class _Counts:
         p.EndElementHandler = self.end
         p.EntityDeclHandler = self.entity
         p.AttlistDeclHandler = self.attribute
-        for at in range(0, len(body), PIECE):
-            piece = body[at : at + PIECE]
-            p.Parse(piece, False)
-            if at + len(piece) - p.CurrentByteIndex > MARKUP_MAX:  # since the last whole one
+        at = start = 0
+        while at < len(body):
+            # Never give an unfinished tag the byte past its limit, even if that byte ends it.
+            end = min(at + PIECE, start + MARKUP_MAX, len(body))
+            if end == at:
                 raise FeedError("feed over the limit on the size of a tag")
+            p.Parse(body[at:end], False)
+            at, start = end, p.CurrentByteIndex
 
     def start(self, tag: str, attrs: list[str]) -> None:
         self.elements += 1
