@@ -33,6 +33,7 @@ HTML_MAX = 50 * TEXT_MAX
 TITLE_HTML_MAX = 8 * TITLE_MAX
 URL_MAX = 2000  # characters of an address, after it is resolved
 FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds reach 8 MB
+JSON_MAX = 2_000_000  # bytes before decoding the whole JSON Feed
 # Entries made from one feed, the newest of more: far above what fetch.store takes from a read, and
 # an 8 MB feed holds this many only when its entries are under 800 bytes each
 ENTRIES_MAX = 10_000
@@ -424,6 +425,8 @@ def _json_text(value: Any) -> str:
 
 
 def parse_json(body: bytes, base: str) -> list[Entry]:
+    if len(body) > JSON_MAX:
+        raise FeedError("JSON Feed over the size limit")
     try:
         data = json.loads(body)
     except ValueError:
