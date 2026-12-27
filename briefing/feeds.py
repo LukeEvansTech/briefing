@@ -155,18 +155,19 @@ def rss_title(text: str) -> str:
 NOT_IN_URL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
-def web_link(url: Any, base: str = "") -> str:
+def web_link(url: Any, base: str = "", *, for_base: bool = False) -> str:
     """An absolute http(s) link, or '' for anything else (``javascript:``, ``data:``), for one
-    over ``URL_MAX`` and for one with a line break or another control character."""
+    over ``URL_MAX`` and for one with a line break or another control character. A response
+    address used only as a base can be longer. Its resolved links still have the limit."""
     url = url.strip() if isinstance(url, str) else ""
-    if not url or len(url) > URL_MAX:
+    if not url or (not for_base and len(url) > URL_MAX):
         return ""
     try:  # a malformed address (an unclosed "[") raises here
         full = urllib.parse.urljoin(base, url) if base else url
         parts = urllib.parse.urlsplit(full)
     except ValueError:
         return ""
-    if len(full) > URL_MAX or NOT_IN_URL.search(full):
+    if (not for_base and len(full) > URL_MAX) or NOT_IN_URL.search(full):
         return ""
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return ""
@@ -508,7 +509,7 @@ def fetch(
         with opener(req, 30) as resp:
             body = body_of(resp, FEED_MAX + 1)
             got_etag, got_mod = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
-            final = web_link(resp.geturl()) if hasattr(resp, "geturl") else ""
+            final = web_link(resp.geturl(), for_base=True) if hasattr(resp, "geturl") else ""
     except urllib.error.HTTPError as e:
         if e.code == 304:
             return Fetched(None, etag, modified)

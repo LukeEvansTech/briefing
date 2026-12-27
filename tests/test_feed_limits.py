@@ -5,7 +5,7 @@ import json
 from xml.sax.saxutils import escape, quoteattr
 
 import pytest
-from briefing import feeds, fetch
+from briefing import feeds, fetch, reader
 from fieldkit import runs
 
 from . import data
@@ -83,6 +83,18 @@ def test_a_link_holds_no_line_break_or_control_character(char):
     # resolving may take a line break out of an address; what is left is then a plain one
     assert feeds.web_link(f"a{char}b", FEED) in ("", SITE + "ab")
     assert feeds.web_link(f" {SITE}a\n") == SITE + "a"  # space around an address is no part of it
+
+
+def test_a_long_final_query_keeps_the_redirected_base():
+    moved = SITE.replace("long.", "moved.") + "news/"
+    final = moved + "index?q=" + "q" * feeds.URL_MAX
+    assert not feeds.web_link(final)
+    body = feed("atom", [("one", "Story", ""), ("#part", "Too long", "")])
+    got = feeds.fetch(FEED, opener=lambda *_: data.Resp(body, url=final))
+    assert [e.url for e in feeds.parse(body, got.url)] == [moved + "one"]
+    html = b'<article><p>News</p><img src="photo.jpg"></article>'
+    page = reader.read_page(FEED, opener=lambda *_a, **_kw: data.page(html, url=final))
+    assert [b["url"] for b in page.blocks if b["type"] == "image"] == [moved + "photo.jpg"]
 
 
 def test_a_permalink_guid_has_the_same_limits():

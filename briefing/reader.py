@@ -585,7 +585,7 @@ def read_page(url: str, opener: Opener | None = None) -> Page:
         with (opener or net.open_public)(url, timeout=30, deadline=SECONDS) as r:
             if r.headers.get("Content-Type") and r.headers.get_content_type() not in PAGES:
                 raise FeedError(NO_PAGE)
-            body, final = body_of(r, PAGE_MAX), web_link(r.geturl())
+            body, final = body_of(r, PAGE_MAX), web_link(r.geturl(), for_base=True)
             charset = r.headers.get_content_charset()
     except urllib.error.HTTPError as e:
         raise FeedError(f"HTTP {e.code}") from None
