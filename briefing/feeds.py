@@ -552,6 +552,7 @@ def page_images(body: bytes) -> list[str]:
 
 
 PICTURE_MAX = 5_000_000
+PICTURE_TRIES = 3
 
 
 def _picture(link: str, limit: int, timeout: int) -> bytes:
@@ -559,15 +560,19 @@ def _picture(link: str, limit: int, timeout: int) -> bytes:
         return body_of(r, limit)
 
 
-def picture(links: list[str], get: Any = _picture) -> bytes:
-    """The bytes of the first of ``links`` that can be fetched through the public-address
-    fetch, or b''. The mail carries the picture itself, so the reader's mail client never asks
+def picture(
+    links: list[str], get: Any = _picture, *, prepare: Callable[[bytes], bytes] | None = None
+) -> bytes:
+    """The first picture that can be fetched and prepared, or b'' if none is usable.
+    The mail carries the picture itself, so the reader's mail client never asks
     a publisher (or an address a publisher names) for anything."""
-    for link in links[:3]:
+    for link in links[:PICTURE_TRIES]:
         try:
             raw = get(link, limit=PICTURE_MAX, timeout=15)
         except Exception:  # pylint: disable=broad-exception-caught
             continue  # a picture is optional: no failure of its server may cost the article
+        if raw and prepare:
+            raw = prepare(raw)
         if raw:
             return raw
     return b""

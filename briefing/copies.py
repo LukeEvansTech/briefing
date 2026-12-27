@@ -244,8 +244,15 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
     with ThreadPoolExecutor(4) as pool:
         for b, raw in zip(wanted, pool.map(fetched, wanted)):
             del b["url"]
+            alternatives = b.pop("alternatives", [])
             with DECODING:
                 made = _jpeg(raw)
+            for link in alternatives[: feeds.PICTURE_TRIES - 1]:
+                if made:
+                    break
+                raw = fetched({"url": link})
+                with DECODING:
+                    made = _jpeg(raw)
             if made:
                 b["name"] = hashlib.sha256(made[0]).hexdigest()[:24]
                 b["width"], b["height"] = made[1:]

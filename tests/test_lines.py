@@ -88,7 +88,7 @@ def test_a_customer_or_kit_story_that_is_no_pick_is_summarised_too(settings, db,
         lambda p: ranker(p) if p.startswith("TASK: rank") else json.dumps({"summary": "Said."})
     )
     asked = []
-    monkeypatch.setattr(feeds, "picture", lambda links: asked.append(links) or b"")
+    monkeypatch.setattr(feeds, "picture", lambda links, **_kw: asked.append(links) or b"")
 
     def read(url):
         page = feeds.Page("Long enough to count as an article. " * 20)

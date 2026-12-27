@@ -23,7 +23,17 @@ from fieldkit import markdown, net
 
 from . import reddit
 from .config import Settings
-from .feeds import PAGE_MAX, SECONDS, FeedError, Page, body_of, page_images, squash, web_link
+from .feeds import (
+    PAGE_MAX,
+    PICTURE_TRIES,
+    SECONDS,
+    FeedError,
+    Page,
+    body_of,
+    page_images,
+    squash,
+    web_link,
+)
 
 Block = dict[str, Any]
 ARTICLE_MAX = 12_000  # characters of an article given to the model
@@ -547,7 +557,10 @@ def page(body: bytes, base: str = "", charset: str | None = None) -> Page:
     text = text_of(blocks)
     pictures = tuple(page_images(body))
     if pictures and not any(b["type"] == "image" for b in blocks):
-        blocks.insert(0, {"type": "image", "url": pictures[0], "alt": "", "caption": ""})
+        block: Block = {"type": "image", "url": pictures[0], "alt": "", "caption": ""}
+        if len(pictures) > 1:
+            block["alternatives"] = pictures[1:PICTURE_TRIES]
+        blocks.insert(0, block)
     free = FREE.search(html)
     missing = ""
     if DRAWN.match(base):
