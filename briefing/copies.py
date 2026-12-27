@@ -19,6 +19,7 @@ import io
 import json
 import logging
 import re
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, NamedTuple
@@ -445,7 +446,11 @@ class Copier:
         started = had["started"] if had and had["day"] == day else 0
         if started >= OPENED_MAX:
             return False
-        self.db.put(OPENED, {"day": day, "started": started + 1})
+        try:
+            self.db.put(OPENED, {"day": day, "started": started + 1})
+        except sqlite3.Error as e:
+            log.warning("copy not counted: %s", type(e).__name__)
+            return False
         return True
 
     def open_saved(self) -> None:

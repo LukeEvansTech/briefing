@@ -1,6 +1,7 @@
 """How many copies opening stories starts: a number a day, and only so many made or waiting at once.
 No page is read here: a stand-in stores each copy."""
 
+import sqlite3
 import threading
 
 import pytest
@@ -100,6 +101,25 @@ def test_a_stored_copy_is_shown_when_the_days_number_is_used_up(made, filler, mo
     assert got["blocks"] == [{"type": "paragraph", "text": WORDS}]
     assert WORDS.strip() in client.get(f"/items/{first}").text
     assert filler.made == [first]
+
+
+def test_a_failed_counter_write_still_shows_the_story(settings, db, filler, monkeypatch):
+    copier = copies.Copier(db, settings())
+    partial, fresh = stories(db, 2)
+    blocks = [{"type": "paragraph", "text": WORDS}]
+    copies.keep(db, partial, Page.of(WORDS, blocks=blocks), False, None)
+
+    def refused(key, _value):
+        assert key == copies.OPENED
+        raise sqlite3.OperationalError()
+
+    monkeypatch.setattr(db, "put", refused)
+    for item_id, text in [(partial, WORDS), (fresh, FEED)]:
+        shown = copies.view(db, copier, item_id)
+        assert shown["waiting"] is None
+        assert shown["blocks"] == [{"type": "paragraph", "text": text}]
+    copier.wait()
+    assert not filler.made
 
 
 def test_saved_stories_are_copied_when_the_days_number_is_used_up(made, filler, monkeypatch):
