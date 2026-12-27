@@ -20,6 +20,24 @@ def titles(body):
     return [e.title for e in feeds.parse(body, SITE)]
 
 
+def test_a_parser_without_the_deferral_switch_still_counts(monkeypatch):
+    parser = feeds.expat.ParserCreate()
+
+    class Earlier:
+        def __getattr__(self, name):
+            if name == "SetReparseDeferralEnabled":
+                raise AttributeError(name)
+            return getattr(parser, name)
+
+        def __setattr__(self, name, value):
+            setattr(parser, name, value)
+
+    monkeypatch.setattr(feeds.expat, "ParserCreate", Earlier)
+    monkeypatch.setattr(feeds, "ELEMENTS_MAX", AROUND)
+    with pytest.raises(FeedError, match="limit on elements"):
+        feeds.parse(rss(ITEM), SITE)
+
+
 def test_a_feed_is_read_up_to_the_limit_on_elements(monkeypatch):
     monkeypatch.setattr(feeds, "ELEMENTS_MAX", AROUND + 3 * 4)
     assert titles(rss(ITEM * 4)) == ["T"] * 4
@@ -80,6 +98,18 @@ def test_a_namespace_ends_with_the_element_that_declares_it():
         ("urn:2", "b"),
         ("urn:1", "b"),
     }
+
+
+@pytest.mark.parametrize("offset", [0, 1, 8, 22])
+@pytest.mark.parametrize("markup", ['<image url="{}"/>', "<!--{}-->"])
+def test_the_last_byte_of_a_tag_counts_in_every_piece(monkeypatch, offset, markup):
+    monkeypatch.setattr(feeds, "PIECE", 23)
+    monkeypatch.setattr(feeds, "MARKUP_MAX", 96)
+    room = feeds.MARKUP_MAX - len(markup.format(""))
+    before = " " * offset
+    assert titles(rss(before + markup.format("x" * room) + ITEM)) == ["T"]
+    with pytest.raises(FeedError, match="size of a tag"):
+        feeds.parse(rss(before + markup.format("x" * (room + 1)) + ITEM), SITE)
 
 
 @pytest.mark.parametrize("markup", ['<image url="{}"/>', "<!--{}-->"])

@@ -280,6 +280,10 @@ def read_one(
         return None, None
     if note:  # entries were left out: without a validator the next read gets the feed again
         etag = modified = None
+    if isinstance(entries, feeds.Entries) and entries.capped:
+        # Repeating an unchanged feed would give the same selection.
+        limit = f"Read only the newest {feeds.ENTRIES_MAX:,} feed entries."
+        note = f"{limit} {note}".strip()
     db.run(
         "UPDATE sources SET etag = ?, modified = ?, last_ok = ?, last_error = NULL,"
         " fail_count = 0, capped = CASE WHEN ? != '' THEN ? ELSE capped END WHERE id = ?",

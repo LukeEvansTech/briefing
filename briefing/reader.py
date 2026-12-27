@@ -16,6 +16,7 @@ import re
 import textwrap
 import urllib.error
 import urllib.parse
+from contextlib import suppress
 from html.parser import HTMLParser
 from typing import Any, Callable, Iterable, Iterator
 
@@ -23,7 +24,17 @@ from fieldkit import markdown, net
 
 from . import reddit
 from .config import Settings
-from .feeds import PAGE_MAX, SECONDS, FeedError, Page, body_of, page_images, squash, web_link
+from .feeds import (
+    PAGE_MAX,
+    PICTURE_TRIES,
+    SECONDS,
+    FeedError,
+    Page,
+    body_of,
+    page_images,
+    squash,
+    web_link,
+)
 
 Block = dict[str, Any]
 ARTICLE_MAX = 12_000  # characters of an article given to the model
@@ -547,7 +558,10 @@ def page(body: bytes, base: str = "", charset: str | None = None) -> Page:
     text = text_of(blocks)
     pictures = tuple(page_images(body))
     if pictures and not any(b["type"] == "image" for b in blocks):
-        blocks.insert(0, {"type": "image", "url": pictures[0], "alt": "", "caption": ""})
+        block: Block = {"type": "image", "url": pictures[0], "alt": "", "caption": ""}
+        if len(pictures) > 1:
+            block["alternatives"] = pictures[1:PICTURE_TRIES]
+        blocks.insert(0, block)
     free = FREE.search(html)
     missing = ""
     if DRAWN.match(base):
@@ -572,9 +586,11 @@ def read_page(url: str, opener: Opener | None = None) -> Page:
         with (opener or net.open_public)(url, timeout=30, deadline=SECONDS) as r:
             if r.headers.get("Content-Type") and r.headers.get_content_type() not in PAGES:
                 raise FeedError(NO_PAGE)
-            body, final = body_of(r, PAGE_MAX), web_link(r.geturl())
+            body, final = body_of(r, PAGE_MAX), web_link(r.geturl(), for_base=True)
             charset = r.headers.get_content_charset()
     except urllib.error.HTTPError as e:
+        with suppress(OSError):
+            e.close()
         raise FeedError(f"HTTP {e.code}") from None
     except ValueError:
         raise FeedError("refused: not a public address") from None

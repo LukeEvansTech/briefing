@@ -411,12 +411,12 @@ def tagged(rows: list[dict], merged: dict[str, str], picks: list[int]) -> list[d
 
 def _small(raw: bytes) -> bytes:
     """A pick's picture as the JPEG the mail shows, or b'' for none, for one ``copies.opened``
-    does not open, and for one whose turn to be decoded does not come in ``TURN`` seconds."""
+    does not open. A timeout ends all attempts for this pick."""
     if not raw:
         return b""
     # pylint: disable-next=consider-using-with
     if not copies.DECODING.acquire(timeout=TURN):  # ``with`` has no time limit
-        return b""
+        raise TimeoutError
     try:
         return b"" if copies.opened(raw) is None else mail.thumb(raw, letter.WIDE) or b""
     finally:
@@ -433,10 +433,14 @@ def summarise(
     never stops the edition or its mail."""
     page, retry = copies.read(read, item)
     try:  # stored wide enough for the mail's column on a 2x screen; never enlarged
-        raw = page.image if photo else b""
-        if photo and not raw and item.get("picture"):  # a Reddit post names its own picture
-            raw = feeds.picture([item["picture"]])
-        image = _small(raw)
+        image = b""
+        if photo:
+            if page.pictures:
+                image = feeds.picture(list(page.pictures), prepare=_small)
+            else:
+                image = _small(page.image)
+            if not image and item.get("picture"):  # a Reddit post names its own picture
+                image = _small(feeds.picture([item["picture"]]))
     except Exception:  # pylint: disable=broad-exception-caught
         image = b""  # a picture is optional: one that will not decode never stops the edition
     source = "article" if copies.whole(page) else "feed"

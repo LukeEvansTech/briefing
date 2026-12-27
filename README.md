@@ -12,7 +12,9 @@ items up and down.
   none falls in those two hours; again only after a failed read). New items are
   stored for good. Every read keeps only entries published in the last `BRIEFING_MAX_AGE_DAYS`
   (older ones are skipped, never stored) and at most 10 new undated entries, in feed order; one
-  read stores at most 60 new items, and the Sources page notes when a cap was hit.
+  read stores at most 60 new items. Before storage, a feed with over 10,000 entries is reduced
+  to the newest 10,000 by date, then undated entries if room remains. Ties keep feed order.
+  The Sources page notes when either the parser or storage leaves entries out at a cap.
   Then the sort model, newest first and at most `BRIEFING_SORT_MAX` items a run, gives each new
   item a section, a story key, the kit entry or customer technology it concerns and whether it
   is urgent.

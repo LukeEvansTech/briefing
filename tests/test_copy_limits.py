@@ -1,6 +1,7 @@
 """How many copies opening stories starts: a number a day, and only so many made or waiting at once.
 No page is read here: a stand-in stores each copy."""
 
+import sqlite3
 import threading
 
 import pytest
@@ -102,6 +103,25 @@ def test_a_stored_copy_is_shown_when_the_days_number_is_used_up(made, filler, mo
     assert filler.made == [first]
 
 
+def test_a_failed_counter_write_still_shows_the_story(settings, db, filler, monkeypatch):
+    copier = copies.Copier(db, settings())
+    partial, fresh = stories(db, 2)
+    blocks = [{"type": "paragraph", "text": WORDS}]
+    copies.keep(db, partial, Page.of(WORDS, blocks=blocks), False, None)
+
+    def refused(key, _value):
+        assert key == copies.OPENED
+        raise sqlite3.OperationalError()
+
+    monkeypatch.setattr(db, "put", refused)
+    for item_id, text in [(partial, WORDS), (fresh, FEED)]:
+        shown = copies.view(db, copier, item_id)
+        assert shown["waiting"] is None
+        assert shown["blocks"] == [{"type": "paragraph", "text": text}]
+    copier.wait()
+    assert not filler.made
+
+
 def test_saved_stories_are_copied_when_the_days_number_is_used_up(made, filler, monkeypatch):
     client, db, _ = made
     copier = client.app.state.copier
@@ -148,6 +168,29 @@ def test_the_number_starts_again_on_the_owners_next_day(settings, db, filler, mo
     assert copier.open(second)
     copier.wait()
     assert filler.made == [first["id"], second["id"]]
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_a_failed_start_leaves_room_for_another_try(settings, db, filler, monkeypatch, saved):
+    copier = copies.Copier(db, settings())
+    first, item_id = stories(db, 2)
+    assert copier.open(story(db, first))
+    copier.wait()
+    if saved:
+        bookmarks.put(db, item_id, True)
+    before = db.get(copies.OPENED, None)
+
+    def refused(_thread):
+        raise RuntimeError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", refused)
+        shown = copies.view(db, copier, item_id)
+        assert shown["waiting"] is None and shown["blocks"][0]["text"] == FEED
+    assert db.get(copies.OPENED, None) == before
+    assert copier.open(story(db, item_id))
+    copier.wait()
+    assert filler.made == [first, item_id]
 
 
 def test_many_stories_due_at_once_start_no_more_threads_than_may_wait(settings, db, filler):

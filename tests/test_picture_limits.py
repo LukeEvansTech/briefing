@@ -12,6 +12,7 @@ from briefing.feeds import Page
 from PIL import Image, ImageFile, features
 
 from . import data
+from .test_feed_limits import SITE
 
 SIDE = 256
 WORDS = "An invented sentence about an invented network with nothing in it to act on. " * 8
@@ -180,6 +181,40 @@ def test_the_edition_decodes_in_its_turn_and_does_not_wait_for_ever(shown, monke
     monkeypatch.setattr(edition.mail, "thumb", lambda *_a: 1 / 0)
     assert shown(raw, "page") == b""
     assert not copies.DECODING.locked()  # given back after a failure too
+
+
+@pytest.mark.parametrize("kind", ["AVIF", "large"])
+def test_the_next_metadata_picture_is_tried_for_the_pick_and_copy(db, monkeypatch, kind):
+    if kind == "AVIF" and not features.check("avif"):
+        pytest.skip("this Pillow does not write AVIF")
+    first, second = SITE + "preview", SITE + "photo"
+    images = {
+        first: picture("AVIF") if kind == "AVIF" else declared(5001, 5000),
+        second: picture("JPEG"),
+    }
+    asked = []
+
+    def download(url, **_kw):
+        assert not copies.DECODING.locked()
+        asked.append(url)
+        return data.page(images[url])
+
+    monkeypatch.setattr(edition.feeds.net, "open_public", download)
+    html = (
+        f'<meta property="og:image" content="{first}">'
+        f'<meta name="twitter:image" content="{second}"><article><p>{WORDS}</p></article>'
+    )
+    page = reader.page(html.encode(), SITE)
+    (item_id,) = data.items(db, data.source(db), data.entries(1))
+    item = dict(db.one(copies.ITEM, item_id))
+    model = data.Model(json.dumps({"summary": "Fine."}))
+    jpeg = edition.summarise(db, model, item, False, lambda _u: page)[2]
+    assert jpeg.startswith(b"\xff\xd8") and asked == [first, second]
+    copies.keep(db, item_id, page, False, None)
+    copies.pictures(db, item_id)
+    assert asked == [first, second] * 2
+    blocks = db.one("SELECT blocks FROM article_copies WHERE item_id = ?", item_id)["blocks"]
+    assert json.loads(blocks)[0]["name"] and SITE not in blocks
 
 
 @pytest.mark.parametrize(

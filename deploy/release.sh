@@ -9,7 +9,6 @@
 # a tag that exists is not made twice, and a cluster file already at the version is left alone.
 # CLUSTER names the cluster repository's checkout (default: ../talos-cluster).
 # Needs git, gh, docker (buildx), jq and python3.
-set -euo pipefail
 
 # The build of a tag at its commit: status, URL and conclusion, tab-separated, or three empty
 # fields. The conclusion comes last: `read` would close the gap an unfinished run leaves.
@@ -43,6 +42,7 @@ if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
 	return 0
 fi
 
+set -euo pipefail
 version="${1:-}"
 go="${2:-}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ -n "$go" && "$go" != "--yes" ]]; then
@@ -59,9 +59,9 @@ tag="v$version"
 manifest="kubernetes/apps/custom/$app/app/helmrelease.yaml"
 
 # Remote branches are read by their full ref names, here and below.
-git -C "$root" fetch --quiet --tags origin refs/heads/main
+git -C "$root" fetch --quiet --tags origin +refs/heads/main:refs/remotes/origin/main
 commit="$(git -C "$root" rev-parse refs/remotes/origin/main)"
-git -C "$cluster" fetch --quiet origin refs/heads/main
+git -C "$cluster" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
 if ! git -C "$cluster" cat-file -e "refs/remotes/origin/main:$manifest" 2>/dev/null; then
 	echo "no $manifest in $cluster: is CLUSTER right, and is the app deployed yet?" >&2
 	exit 1

@@ -10,7 +10,9 @@ from __future__ import annotations
 import datetime as dt
 import email.utils
 import functools
+import heapq
 import html
+import itertools
 import json
 import re
 import time
@@ -18,9 +20,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET  # nosec B405: expat refuses entity expansion bombs
+from contextlib import suppress
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 from xml.parsers import expat
 
 from fieldkit import net
@@ -82,6 +85,14 @@ class Entry:
     author: str = ""
     published: str | None = None  # runs.FORMAT, UTC
     picture: str = ""  # the https address of its picture, when the source names one
+
+
+class Entries(list[Entry]):
+    """A feed's usable entries and whether the parser left other candidates out."""
+
+    def __init__(self, items: list[Entry | None], capped: bool) -> None:
+        super().__init__(item for item in items if item)
+        self.capped = capped
 
 
 @dataclass
@@ -155,18 +166,19 @@ def rss_title(text: str) -> str:
 NOT_IN_URL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
-def web_link(url: Any, base: str = "") -> str:
+def web_link(url: Any, base: str = "", *, for_base: bool = False) -> str:
     """An absolute http(s) link, or '' for anything else (``javascript:``, ``data:``), for one
-    over ``URL_MAX`` and for one with a line break or another control character."""
+    over ``URL_MAX`` and for one with a line break or another control character. A response
+    address used only as a base can be longer. Its resolved links still have the limit."""
     url = url.strip() if isinstance(url, str) else ""
-    if not url or len(url) > URL_MAX:
+    if not url or (not for_base and len(url) > URL_MAX):
         return ""
     try:  # a malformed address (an unclosed "[") raises here
         full = urllib.parse.urljoin(base, url) if base else url
         parts = urllib.parse.urlsplit(full)
     except ValueError:
         return ""
-    if len(full) > URL_MAX or NOT_IN_URL.search(full):
+    if (not for_base and len(full) > URL_MAX) or NOT_IN_URL.search(full):
         return ""
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return ""
@@ -280,15 +292,19 @@ def _atom_link(entry: ET.Element, base: str) -> str:
     return ""
 
 
-def _newest(found: list[Any], when: Callable[[Any], Any]) -> list[Any]:
-    """The entries to read, as the feed holds them: all of them up to ``ENTRIES_MAX``. Of more,
+def _newest(found: Iterable[Any], when: Callable[[Any], Any]) -> tuple[list[Any], bool]:
+    """The entries and whether any were omitted. Up to ``ENTRIES_MAX``, all in order. Of more,
     the newest by their date (``when``), then those with none in feed order, as
     ``fetch.newest_first`` has them: a feed may list its oldest entry first."""
-    if len(found) <= ENTRIES_MAX:
-        return found
-    dates = [stamp(when(e)) or "" for e in found]  # "" sorts last, and ties keep feed order
-    order = sorted(range(len(found)), key=dates.__getitem__, reverse=True)
-    return [found[n] for n in order[:ENTRIES_MAX]]
+    rest = iter(found)
+    first = list(itertools.islice(rest, ENTRIES_MAX + 1))
+    if len(first) <= ENTRIES_MAX:
+        return first, False
+    # nlargest keeps feed order for equal keys and holds only a heap of the newest entries.
+    chosen = heapq.nlargest(
+        ENTRIES_MAX, itertools.chain(first, rest), key=lambda e: stamp(when(e)) or ""
+    )
+    return chosen, True
 
 
 ATOM_DATE = ("published", "updated")
@@ -313,17 +329,22 @@ class _Counts:
         # A parser with no namespaces of its own gives the names as written, so ``name`` measures
         # one with its namespace before the two are ever put together
         p = expat.ParserCreate()
-        p.SetReparseDeferralEnabled(False)  # a tag is handed over with the piece that ends it
+        # A tag is handed over with the piece that ends it. Early 3.12 has no switch.
+        if hasattr(p, "SetReparseDeferralEnabled"):
+            p.SetReparseDeferralEnabled(False)
         p.ordered_attributes = True
         p.StartElementHandler = self.start
         p.EndElementHandler = self.end
         p.EntityDeclHandler = self.entity
         p.AttlistDeclHandler = self.attribute
-        for at in range(0, len(body), PIECE):
-            piece = body[at : at + PIECE]
-            p.Parse(piece, False)
-            if at + len(piece) - p.CurrentByteIndex > MARKUP_MAX:  # since the last whole one
+        at = start = 0
+        while at < len(body):
+            # Never give an unfinished tag the byte past its limit, even if that byte ends it.
+            end = min(at + PIECE, start + MARKUP_MAX, len(body))
+            if end == at:
                 raise FeedError("feed over the limit on the size of a tag")
+            p.Parse(body[at:end], False)
+            at, start = end, p.CurrentByteIndex
 
     def start(self, tag: str, attrs: list[str]) -> None:
         self.elements += 1
@@ -375,8 +396,9 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     out: list[Entry | None] = []
     if kind == "feed":  # Atom
         feed_base = _based(root, base)
-        entries = [c for c in root if _local(c.tag) == "entry"]
-        for e in _newest(entries, lambda c: _text(c, *ATOM_DATE)):
+        entries = (c for c in root if _local(c.tag) == "entry")
+        chosen, capped = _newest(entries, lambda c: _text(c, *ATOM_DATE))
+        for e in chosen:
             author = _child(e, "author")
             title, title_html = _atom(e, "title")
             text, text_html = _atom(e, "summary", "content")
@@ -395,8 +417,9 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     elif kind in ("rss", "rdf"):
         channel = _child(root, "channel")
         holders = [root] + ([channel] if channel is not None else [])
-        items = [c for h in holders for c in h if _local(c.tag) == "item"]
-        for e in _newest(items, lambda c: _text(c, *RSS_DATE)):
+        items = (c for h in holders for c in h if _local(c.tag) == "item")
+        chosen, capped = _newest(items, lambda c: _text(c, *RSS_DATE))
+        for e in chosen:
             link = web_link(_text(e, "link"), base)
             about = next((v for k, v in e.attrib.items() if _local(k) == "about"), "")
             guid = _text(e, "guid") or about
@@ -416,7 +439,7 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
             )
     else:
         raise FeedError("not a feed: no rss, rdf or feed element")
-    return [e for e in out if e]
+    return Entries(out, capped)
 
 
 def _json_text(value: Any) -> str:
@@ -436,7 +459,7 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
     items = data.get("items")
     if not isinstance(items, list):
         raise FeedError("not a feed: a JSON Feed with no items list")
-    items = _newest([i for i in items if isinstance(i, dict)], _json_date)
+    items, capped = _newest((i for i in items if isinstance(i, dict)), _json_date)
     out: list[Entry | None] = []
     for i in items:
         authors = i.get("authors") or ([i["author"]] if isinstance(i.get("author"), dict) else [])
@@ -457,7 +480,7 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
                 text_html=is_html,
             )
         )
-    return [e for e in out if e]
+    return Entries(out, capped)
 
 
 def parse(body: bytes, base: str = "") -> list[Entry]:
@@ -508,8 +531,10 @@ def fetch(
         with opener(req, 30) as resp:
             body = body_of(resp, FEED_MAX + 1)
             got_etag, got_mod = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
-            final = web_link(resp.geturl()) if hasattr(resp, "geturl") else ""
+            final = web_link(resp.geturl(), for_base=True) if hasattr(resp, "geturl") else ""
     except urllib.error.HTTPError as e:
+        with suppress(OSError):
+            e.close()
         if e.code == 304:
             return Fetched(None, etag, modified)
         raise FeedError(f"HTTP {e.code}") from None
@@ -552,6 +577,7 @@ def page_images(body: bytes) -> list[str]:
 
 
 PICTURE_MAX = 5_000_000
+PICTURE_TRIES = 3
 
 
 def _picture(link: str, limit: int, timeout: int) -> bytes:
@@ -559,15 +585,23 @@ def _picture(link: str, limit: int, timeout: int) -> bytes:
         return body_of(r, limit)
 
 
-def picture(links: list[str], get: Any = _picture) -> bytes:
-    """The bytes of the first of ``links`` that can be fetched through the public-address
-    fetch, or b''. The mail carries the picture itself, so the reader's mail client never asks
+def picture(
+    links: list[str], get: Any = _picture, *, prepare: Callable[[bytes], bytes] | None = None
+) -> bytes:
+    """The first picture that can be fetched and prepared, or b'' if none is usable.
+    The mail carries the picture itself, so the reader's mail client never asks
     a publisher (or an address a publisher names) for anything."""
-    for link in links[:3]:
+    for link in links[:PICTURE_TRIES]:
         try:
             raw = get(link, limit=PICTURE_MAX, timeout=15)
+        except urllib.error.HTTPError as e:
+            with suppress(OSError):
+                e.close()
+            continue
         except Exception:  # pylint: disable=broad-exception-caught
             continue  # a picture is optional: no failure of its server may cost the article
+        if raw and prepare:
+            raw = prepare(raw)
         if raw:
             return raw
     return b""

@@ -1,17 +1,20 @@
 """Feeds, pages and pictures read from a real server on this machine: a redirect's own body is left
 unread, and one time limit covers the whole of a download."""
 
+import io
 import ipaddress
 import json
 import socket
 import socketserver
 import threading
 import time
+import urllib.error
 
 import pytest
 from briefing import copies, feeds, reader
 
 from . import data
+from .test_feed_limits import FEED
 
 LONG = 2 * feeds.FEED_MAX  # bytes of the body a redirect carries
 LIMIT = 0.5  # seconds a download may take in the tests of the time limit
@@ -107,6 +110,33 @@ def article_picture(db, url: str) -> int:
     copies.pictures(db, item_id)
     row = db.one("SELECT blocks FROM article_copies WHERE item_id = ?", item_id)
     return sum(1 for b in json.loads(row["blocks"]) if b.get("name"))
+
+
+@pytest.mark.parametrize("close_error", [False, True])
+def test_unused_http_errors_are_closed_while_still_referenced(db, monkeypatch, close_error):
+    errors = []
+
+    class Body(io.BytesIO):
+        def close(self):
+            super().close()
+            if close_error:
+                raise OSError("response closed")
+
+    def failed(*_args, **_kw):
+        error = urllib.error.HTTPError(FEED, status, "status", {}, Body())
+        errors.append(error)
+        raise error
+
+    monkeypatch.setattr(feeds.net, "open_public", failed)
+    status = 304
+    assert feeds.fetch(FEED).body is None
+    status = 404
+    for read in (feeds.fetch, reader.read_page):
+        with pytest.raises(feeds.FeedError, match="HTTP 404"):
+            read(FEED)
+    assert feeds.picture([FEED]) == b""
+    assert article_picture(db, FEED) == 0
+    assert len(errors) == 5 and all(error.fp.closed for error in errors)
 
 
 def given_up(read, *args) -> None:

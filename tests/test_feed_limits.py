@@ -5,7 +5,7 @@ import json
 from xml.sax.saxutils import escape, quoteattr
 
 import pytest
-from briefing import feeds, fetch
+from briefing import feeds, fetch, reader
 from fieldkit import runs
 
 from . import data
@@ -85,6 +85,18 @@ def test_a_link_holds_no_line_break_or_control_character(char):
     assert feeds.web_link(f" {SITE}a\n") == SITE + "a"  # space around an address is no part of it
 
 
+def test_a_long_final_query_keeps_the_redirected_base():
+    moved = SITE.replace("long.", "moved.") + "news/"
+    final = moved + "index?q=" + "q" * feeds.URL_MAX
+    assert not feeds.web_link(final)
+    body = feed("atom", [("one", "Story", ""), ("#part", "Too long", "")])
+    got = feeds.fetch(FEED, opener=lambda *_: data.Resp(body, url=final))
+    assert [e.url for e in feeds.parse(body, got.url)] == [moved + "one"]
+    html = b'<article><p>News</p><img src="photo.jpg"></article>'
+    page = reader.read_page(FEED, opener=lambda *_a, **_kw: data.page(html, url=final))
+    assert [b["url"] for b in page.blocks if b["type"] == "image"] == [moved + "photo.jpg"]
+
+
 def test_a_permalink_guid_has_the_same_limits():
     items = [address(feeds.URL_MAX + 1), SITE + "a&#10;b", SITE + "4"]
     inside = "".join(f"<item><title>T</title><guid>{g}</guid></item>" for g in items)
@@ -136,6 +148,21 @@ def test_undated_entries_over_the_limit_come_last_in_feed_order(kind, monkeypatc
     assert [e.title for e in feeds.parse(feed(kind, mixed), FEED)] == ["T2", "T1", "U0", "U1"]
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_parser_cap_is_reported_even_if_no_item_is_recent(kind, settings, db, monkeypatch):
+    monkeypatch.setattr(feeds, "ENTRIES_MAX", 2)
+    sid = data.source(db, url=FEED)
+    old = "2001-01-01T00:00:00Z"
+    body = feed(kind, [("one", "One", old), ("two", "Two", old), ("three", "Three", "")])
+    s = settings()
+    reader = fetch.Reader(s, opener=lambda *_: data.Resp(body, {"ETag": "v1"}))
+    fetch.run(db, s, reader=reader)
+    row = db.one("SELECT capped, etag FROM sources WHERE id = ?", sid)
+    assert "newest 2 feed entries" in row["capped"]
+    assert row["etag"] == "v1"
+    assert not db.all("SELECT id FROM items WHERE source_id = ?", sid)
+
+
 def test_a_read_of_a_feed_over_the_limit_still_stores_the_newest(settings, db, monkeypatch):
     s = settings()
     sid = data.source(db, url=FEED)
@@ -147,6 +174,25 @@ def test_a_read_of_a_feed_over_the_limit_still_stores_the_newest(settings, db, m
     fetch.run(db, s, reader=fetch.Reader(s, opener=lambda _r, _t: data.Resp(body)))
     rows = db.all("SELECT title FROM items WHERE source_id = ? ORDER BY id", sid)
     assert [r["title"] for r in rows] == [f"T{n}" for n in range(fetch.PER_READ)]
+
+
+def test_selection_starts_before_all_candidates_are_collected(monkeypatch):
+    monkeypatch.setattr(feeds, "ENTRIES_MAX", 3)
+    dated = []
+
+    def candidates():
+        for n in range(20):
+            if n > feeds.ENTRIES_MAX:
+                assert dated
+            yield n
+
+    def when(n):
+        dated.append(n)
+        return day(n % 2 + 1)
+
+    # Equal dates keep their feed order.
+    chosen, capped = feeds._newest(candidates(), when)  # pylint: disable=protected-access
+    assert chosen == [1, 3, 5] and capped
 
 
 def test_the_limit_is_far_above_what_a_read_stores():

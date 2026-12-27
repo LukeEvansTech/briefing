@@ -19,8 +19,11 @@ import io
 import json
 import logging
 import re
+import sqlite3
 import threading
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from typing import Any, Callable, NamedTuple
 from warnings import filterwarnings
 from zoneinfo import ZoneInfo
@@ -237,6 +240,10 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
     def fetched(b: Block) -> bytes:
         try:
             return bytes(fetch(b["url"]))
+        except urllib.error.HTTPError as e:
+            with suppress(OSError):
+                e.close()
+            return b""
         except Exception:  # pylint: disable=broad-exception-caught
             return b""
 
@@ -244,8 +251,15 @@ def pictures(db: DB, item_id: int, get: Any = None) -> None:
     with ThreadPoolExecutor(4) as pool:
         for b, raw in zip(wanted, pool.map(fetched, wanted)):
             del b["url"]
+            alternatives = b.pop("alternatives", [])
             with DECODING:
                 made = _jpeg(raw)
+            for link in alternatives[: feeds.PICTURE_TRIES - 1]:
+                if made:
+                    break
+                raw = fetched({"url": link})
+                with DECODING:
+                    made = _jpeg(raw)
             if made:
                 b["name"] = hashlib.sha256(made[0]).hexdigest()[:24]
                 b["width"], b["height"] = made[1:]
@@ -421,12 +435,29 @@ class Copier:
                 return True
             if not due(self.db, item["id"]) or len(self._busy) >= MAKING_MAX:
                 return False
-            if not bookmarks.saved(self.db, [item["id"]]) and not self._count():
+            counted = not bookmarks.saved(self.db, [item["id"]])
+            if counted and not self._count():
                 return False
-            made = threading.Thread(target=self._make, args=(dict(item),), daemon=True)
-            self._busy[item["id"]] = made
-        made.start()
-        return True
+            try:
+                made = threading.Thread(target=self._make, args=(dict(item),), daemon=True)
+                self._busy[item["id"]] = made
+                made.start()
+            except (RuntimeError, OSError, MemoryError) as e:
+                self._busy.pop(item["id"], None)
+                log.warning("copy not started: %s", type(e).__name__)
+                if counted:
+                    self._refund()
+                return False
+            return True
+
+    def _refund(self) -> None:
+        """Undo the last charge under the same lock, even if midnight passed during start."""
+        try:
+            last = self.db.get(OPENED, None)
+            if last and last["started"]:
+                self.db.put(OPENED, {**last, "started": last["started"] - 1})
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.warning("copy count not restored: %s", type(e).__name__)
 
     def _count(self) -> bool:
         """Count one more copy started today, or False when the day has had its ``OPENED_MAX``. A
@@ -438,7 +469,11 @@ class Copier:
         started = had["started"] if had and had["day"] == day else 0
         if started >= OPENED_MAX:
             return False
-        self.db.put(OPENED, {"day": day, "started": started + 1})
+        try:
+            self.db.put(OPENED, {"day": day, "started": started + 1})
+        except sqlite3.Error as e:
+            log.warning("copy not counted: %s", type(e).__name__)
+            return False
         return True
 
     def open_saved(self) -> None:

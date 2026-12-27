@@ -22,6 +22,11 @@ jq -r "$2" <<<"$GH_ANSWER"
 """
 
 
+def test_sourcing_keeps_the_callers_shell_options():
+    line = 'set +eu; set +o pipefail; before=$SHELLOPTS; source "$1"; [[ $SHELLOPTS == "$before" ]]'
+    subprocess.run(["bash", "-c", line, "test", str(SCRIPT)], check=True)
+
+
 def call(tmp_path, answer, *args, created=""):
     """Source the script, call one of its functions; what it did, and what it asked gh."""
     gh, asked = tmp_path / "gh", tmp_path / "asked"
@@ -218,6 +223,20 @@ def test_a_version_tag_on_main_is_released(tmp_path):
     pinned = repos.git("cluster.git", "show", f"refs/heads/{RELEASE_BRANCH}:{MANIFEST}")
     assert f"tag: {VERSION}@{DIGEST}" in pinned
     assert f"someone/myapp@{repos.main}" in repos.body.read_text(encoding="utf-8")
+
+
+def test_a_narrow_fetch_mapping_still_refreshes_both_main_refs(tmp_path):
+    repos = Checkouts(tmp_path)
+    repos.git("app", "tag", "-a", TAG, "-m", TAG)
+    for name in ("app", "cluster"):
+        mapping = "+refs/heads/other:refs/remotes/origin/other"
+        repos.git(name, "config", "remote.origin.fetch", mapping)
+        repos.git(name, "update-ref", "refs/remotes/origin/main", repos.off_main(name))
+    done = repos.release(built=repos.main)
+    assert done.returncode == 0, done.stderr
+    assert repos.git("app", "rev-parse", "refs/remotes/origin/main") == repos.main
+    parent = repos.git("cluster.git", "rev-parse", f"refs/heads/{RELEASE_BRANCH}^")
+    assert parent == repos.cluster_main
 
 
 def test_a_version_tag_that_is_not_on_main_stops_it(tmp_path):
