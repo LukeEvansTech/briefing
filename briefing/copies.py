@@ -139,7 +139,11 @@ def brief(answer: Any) -> dict[str, Any] | None:
 
 
 def prompt(item: Any, text: str, length: str) -> str:
-    data = {"title": item["title"], "source": item["source_title"], "text": text}
+    data = {
+        "title": item["title"][: feeds.TITLE_MAX],
+        "source": item["source_title"],
+        "text": text,
+    }
     return ARTICLE.format(length=length, data=models.data_block(data))
 
 

@@ -4,7 +4,7 @@ import base64
 import json
 import re
 
-from briefing import edition, feeds, letter
+from briefing import edition, feeds, letter, sort
 from briefing.db import save_text
 
 from . import data
@@ -938,3 +938,41 @@ def test_a_rebuild_with_a_failed_batch_leaves_the_edition_as_it_was(settings, db
     assert len(asked) == 3  # batch one answered, batch two failed twice
     assert [tuple(r) for r in db.all(f"SELECT {cols} FROM items ORDER BY id")] == before
     assert db.one("SELECT status FROM edition_runs ORDER BY id DESC LIMIT 1")["status"] == "failed"
+
+
+def test_prompts_use_the_feed_title_limit_for_older_items(db, monkeypatch):
+    long = "x" * feeds.TITLE_MAX + " extra"
+    first, second = sorted_items(db, 2, title=long, vote="good")
+    rows = [
+        dict(r)
+        for r in db.all(
+            "SELECT i.*, s.title AS source_title, s.score AS source_score, s.section AS hint"
+            " FROM items i JOIN sources s ON i.source_id = s.id ORDER BY i.id"
+        )
+    ]
+    assert [r["id"] for r in rows] == [first, second]
+    expected = [long[: feeds.TITLE_MAX], rows[1]["title"]]
+
+    def block(prompt):
+        return json.loads(prompt.split("<data>\n", 1)[1].split("\n</data>", 1)[0])
+
+    def titles(items):
+        return [item["title"] for item in items]
+
+    sorting = block(sort.prompt(rows, [], []))
+    ranking = block(edition.rank_prompt(db, rows))
+    assert titles(sorting["items"]) == titles(ranking["candidates"]) == expected
+    assert titles(ranking["votes"]) == expected[:1]
+    asked = []
+
+    def answer_story(_db, _model, prompt, *_args, **_kw):
+        asked.append(block(prompt))
+        return {"same": [], "summary": "A short summary."}
+
+    monkeypatch.setattr(edition.models, "ask", answer_story)
+    edition.one_event(db, None, rows)
+    assert titles(asked.pop()["stories"]) == expected
+    for page in ("", "word " * 200):
+        edition.summarise(db, None, rows[0], False, lambda _url, text=page: text, photo=False)
+        assert asked.pop()["title"] == expected[0]
+    assert db.one("SELECT title FROM items WHERE id = ?", first)["title"] == long
