@@ -176,5 +176,24 @@ def test_a_read_of_a_feed_over_the_limit_still_stores_the_newest(settings, db, m
     assert [r["title"] for r in rows] == [f"T{n}" for n in range(fetch.PER_READ)]
 
 
+def test_selection_starts_before_all_candidates_are_collected(monkeypatch):
+    monkeypatch.setattr(feeds, "ENTRIES_MAX", 3)
+    dated = []
+
+    def candidates():
+        for n in range(20):
+            if n > feeds.ENTRIES_MAX:
+                assert dated
+            yield n
+
+    def when(n):
+        dated.append(n)
+        return day(n % 2 + 1)
+
+    # Equal dates keep their feed order.
+    chosen, capped = feeds._newest(candidates(), when)  # pylint: disable=protected-access
+    assert chosen == [1, 3, 5] and capped
+
+
 def test_the_limit_is_far_above_what_a_read_stores():
     assert feeds.ENTRIES_MAX >= 100 * fetch.PER_READ

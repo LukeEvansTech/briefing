@@ -10,7 +10,9 @@ from __future__ import annotations
 import datetime as dt
 import email.utils
 import functools
+import heapq
 import html
+import itertools
 import json
 import re
 import time
@@ -21,7 +23,7 @@ import xml.etree.ElementTree as ET  # nosec B405: expat refuses entity expansion
 from contextlib import suppress
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 from xml.parsers import expat
 
 from fieldkit import net
@@ -290,15 +292,19 @@ def _atom_link(entry: ET.Element, base: str) -> str:
     return ""
 
 
-def _newest(found: list[Any], when: Callable[[Any], Any]) -> tuple[list[Any], bool]:
+def _newest(found: Iterable[Any], when: Callable[[Any], Any]) -> tuple[list[Any], bool]:
     """The entries and whether any were omitted. Up to ``ENTRIES_MAX``, all in order. Of more,
     the newest by their date (``when``), then those with none in feed order, as
     ``fetch.newest_first`` has them: a feed may list its oldest entry first."""
-    if len(found) <= ENTRIES_MAX:
-        return found, False
-    dates = [stamp(when(e)) or "" for e in found]  # "" sorts last, and ties keep feed order
-    order = sorted(range(len(found)), key=dates.__getitem__, reverse=True)
-    return [found[n] for n in order[:ENTRIES_MAX]], True
+    rest = iter(found)
+    first = list(itertools.islice(rest, ENTRIES_MAX + 1))
+    if len(first) <= ENTRIES_MAX:
+        return first, False
+    # nlargest keeps feed order for equal keys and holds only a heap of the newest entries.
+    chosen = heapq.nlargest(
+        ENTRIES_MAX, itertools.chain(first, rest), key=lambda e: stamp(when(e)) or ""
+    )
+    return chosen, True
 
 
 ATOM_DATE = ("published", "updated")
@@ -390,7 +396,7 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     out: list[Entry | None] = []
     if kind == "feed":  # Atom
         feed_base = _based(root, base)
-        entries = [c for c in root if _local(c.tag) == "entry"]
+        entries = (c for c in root if _local(c.tag) == "entry")
         chosen, capped = _newest(entries, lambda c: _text(c, *ATOM_DATE))
         for e in chosen:
             author = _child(e, "author")
@@ -411,7 +417,7 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     elif kind in ("rss", "rdf"):
         channel = _child(root, "channel")
         holders = [root] + ([channel] if channel is not None else [])
-        items = [c for h in holders for c in h if _local(c.tag) == "item"]
+        items = (c for h in holders for c in h if _local(c.tag) == "item")
         chosen, capped = _newest(items, lambda c: _text(c, *RSS_DATE))
         for e in chosen:
             link = web_link(_text(e, "link"), base)
@@ -453,7 +459,7 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
     items = data.get("items")
     if not isinstance(items, list):
         raise FeedError("not a feed: a JSON Feed with no items list")
-    items, capped = _newest([i for i in items if isinstance(i, dict)], _json_date)
+    items, capped = _newest((i for i in items if isinstance(i, dict)), _json_date)
     out: list[Entry | None] = []
     for i in items:
         authors = i.get("authors") or ([i["author"]] if isinstance(i.get("author"), dict) else [])
