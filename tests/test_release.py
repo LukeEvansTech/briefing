@@ -59,6 +59,7 @@ def test_the_pull_request_a_run_before_opened_is_found_again(tmp_path):
     listed = [pull("other-repo", cross=True), pull("other-commit", OTHER), pull("own")]
     done, asked = release(tmp_path, listed)
     assert (done.returncode, done.stdout) == (0, "own\n")
+    assert f"pr list --base main --head {BRANCH}" in asked
     assert "pr create" not in asked
 
 
