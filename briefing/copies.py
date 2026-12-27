@@ -22,6 +22,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, NamedTuple
+from warnings import filterwarnings
 from zoneinfo import ZoneInfo
 
 from fieldkit import api, archive, bookmarks, net, retention, runs
@@ -52,6 +53,10 @@ SMALL, THIN = 200, 60  # pixels; no side longer, or one shorter: an icon, a trac
 PLAIN = 0.02  # bytes a pixel; less than this is a gradient behind a heading, not a picture
 PIXELS_MAX = 25_000_000  # decoded in memory, so a hostile picture is refused by its header
 FORMATS = ("JPEG", "PNG", "GIF", "WEBP")  # the pictures opened, by Pillow's names
+# Pillow checks the canvas before opening WebP and GIF. Its error limit is twice the
+# warning threshold. Pictures in the upper half of our range are still welcome.
+Image.MAX_IMAGE_PIXELS = PIXELS_MAX // 2
+filterwarnings("ignore", category=Image.DecompressionBombWarning, module=r"^PIL\.Image$")
 DECODING = threading.Lock()  # one picture in memory at a time
 
 ARTICLE = """TASK: summarise one article
@@ -134,7 +139,11 @@ def brief(answer: Any) -> dict[str, Any] | None:
 
 
 def prompt(item: Any, text: str, length: str) -> str:
-    data = {"title": item["title"], "source": item["source_title"], "text": text}
+    data = {
+        "title": item["title"][: feeds.TITLE_MAX],
+        "source": item["source_title"],
+        "text": text,
+    }
     return ARTICLE.format(length=length, data=models.data_block(data))
 
 

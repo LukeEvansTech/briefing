@@ -33,6 +33,7 @@ HTML_MAX = 50 * TEXT_MAX
 TITLE_HTML_MAX = 8 * TITLE_MAX
 URL_MAX = 2000  # characters of an address, after it is resolved
 FEED_MAX = 12_000_000  # bytes; most feeds are small, but vendor update feeds reach 8 MB
+JSON_MAX = 2_000_000  # bytes before decoding the whole JSON Feed
 # Entries made from one feed, the newest of more: far above what fetch.store takes from a read, and
 # an 8 MB feed holds this many only when its entries are under 800 bytes each
 ENTRIES_MAX = 10_000
@@ -418,7 +419,14 @@ def parse_xml(body: bytes, base: str) -> list[Entry]:
     return [e for e in out if e]
 
 
+def _json_text(value: Any) -> str:
+    """Replace half pairs only in the text an entry uses."""
+    return str(value).encode("utf-8", "replace").decode()
+
+
 def parse_json(body: bytes, base: str) -> list[Entry]:
+    if len(body) > JSON_MAX:
+        raise FeedError("JSON Feed over the size limit")
     try:
         data = json.loads(body)
     except ValueError:
@@ -429,8 +437,6 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
     if not isinstance(items, list):
         raise FeedError("not a feed: a JSON Feed with no items list")
     items = _newest([i for i in items if isinstance(i, dict)], _json_date)
-    # half of a character pair is no text: it could be neither stored nor sent
-    items = json.loads(json.dumps(items, ensure_ascii=False).encode("utf-8", "replace"))
     out: list[Entry | None] = []
     for i in items:
         authors = i.get("authors") or ([i["author"]] if isinstance(i.get("author"), dict) else [])
@@ -438,13 +444,14 @@ def parse_json(body: bytes, base: str) -> list[Entry]:
         text = i.get("content_text") or i.get("summary") or ""
         is_html = not text  # only content_html is HTML in a JSON Feed
         text = text or i.get("content_html") or ""
+        link = i.get("url") or i.get("external_url")
         out.append(
             _entry(
-                str(i.get("id") or ""),
-                web_link(i.get("url") or i.get("external_url"), base),
-                str(i.get("title") or ""),
-                str(text),
-                str(name),
+                _json_text(i.get("id") or ""),
+                web_link(_json_text(link), base) if isinstance(link, str) else "",
+                _json_text(i.get("title") or ""),
+                _json_text(text),
+                _json_text(name),
                 _json_date(i),
                 title_html=False,
                 text_html=is_html,

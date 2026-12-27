@@ -17,7 +17,7 @@ from fieldkit.db import DB
 from fieldkit.runs import now
 
 from . import db as store
-from . import models, votes
+from . import feeds, models, votes
 from .config import SECTIONS, SLUGS
 
 log = logging.getLogger(__name__)
@@ -69,7 +69,7 @@ def prompt(items: list[Any], kit: list[str], customer: list[str]) -> str:
         "items": [
             {
                 "id": r["id"],
-                "title": r["title"],
+                "title": r["title"][: feeds.TITLE_MAX],
                 "text": r["text"][:600],
                 "source": r["source_title"],
                 "hint": r["hint"],

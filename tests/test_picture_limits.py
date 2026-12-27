@@ -135,12 +135,33 @@ def test_a_picture_over_the_pixel_limit_is_left_out_and_never_decoded(copied, sh
     assert copies.opened(declared(5000, 5000)).size == (5000, 5000)  # the limit itself
     large = Image.new("L", (5001, 5000), 128)
     for raw in (declared(5001, 5000), saved(large, "PNG"), saved(large, "JPEG")):
-        assert Image.open(io.BytesIO(raw)).size == (5001, 5000)
+        with pytest.raises(Image.DecompressionBombError):
+            Image.open(io.BytesIO(raw))
         assert copies.opened(raw) is None
         assert not copied(raw)
         assert shown(raw, "page") == b"" and shown(raw, "post") == b""
     assert not decoded
     assert shown(picture("PNG"), "post") and (SIDE, SIDE) in decoded  # one that is kept is
+
+
+@pytest.mark.parametrize("kind", ["WEBP", "GIF"])
+def test_the_limit_applies_before_the_first_canvas_is_made(kind, monkeypatch):
+    from PIL import _webp
+
+    raw = picture(kind) if kind == "WEBP" else saved(noise(), kind, disposal=2)
+    # Scale both limits down so the ordinary test picture is just over the limit.
+    monkeypatch.setattr(copies, "PIXELS_MAX", copies.PIXELS_MAX // 400)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS // 400)
+    assert SIDE * SIDE > copies.PIXELS_MAX
+
+    def unexpected(*_args):
+        pytest.fail("Expected no canvas for this picture")
+
+    if kind == "WEBP":
+        monkeypatch.setattr(_webp, "WebPAnimDecoder", unexpected)
+    else:
+        monkeypatch.setattr(Image.core, "fill", unexpected)
+    assert copies.opened(raw) is None
 
 
 def test_the_edition_decodes_in_its_turn_and_does_not_wait_for_ever(shown, monkeypatch):

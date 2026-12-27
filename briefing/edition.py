@@ -176,7 +176,7 @@ def rank_prompt(db: DB, chunk: Iterable[dict]) -> str:
         "topic_scores": store.topic_scores(db),
         "votes": [
             {
-                "title": v["title"],
+                "title": v["title"][: feeds.TITLE_MAX],
                 "source": v["source"],
                 "section": v["section"],
                 "vote": "up" if v["vote"] == "good" else "down",
@@ -187,7 +187,7 @@ def rank_prompt(db: DB, chunk: Iterable[dict]) -> str:
         "candidates": [
             {
                 "id": r["id"],
-                "title": r["title"],
+                "title": r["title"][: feeds.TITLE_MAX],
                 "source": r["source_title"],
                 "source_score": r["source_score"],  # per row: two sources may share a title
                 "section": r["section"],
@@ -311,7 +311,7 @@ def one_event(
         "stories": [
             {
                 "id": r["id"],
-                "title": r["title"],
+                "title": r["title"][: feeds.TITLE_MAX],
                 "source": r["source_title"],
                 "text": r["text"][:200],
             }
@@ -444,7 +444,11 @@ def summarise(
     if source == "article":
         prompt = copies.prompt(item, page, length)
     else:
-        data = {"title": item["title"], "source": item["source_title"], "text": item["text"]}
+        data = {
+            "title": item["title"][: feeds.TITLE_MAX],
+            "source": item["source_title"],
+            "text": item["text"],
+        }
         prompt = SUMMARY.format(length=length, data=models.data_block(data))
     for _ in range(2):  # a failed answer is never cached, so the second ask is a fresh one
         answer = models.ask(

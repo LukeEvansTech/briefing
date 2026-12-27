@@ -1,4 +1,4 @@
-"""What one XML feed may hold: elements, depth, names and the size of a tag."""
+"""Limits on JSON Feed size and on XML elements, depth, names and the size of a tag."""
 
 import pytest
 from briefing import feeds, fetch
@@ -162,3 +162,27 @@ def test_a_refused_feed_shows_its_limit_and_stores_nothing(settings, db, monkeyp
     assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 0
     said = "\n".join(fetch.dry_run(db, s, reader=reader))
     assert said.endswith(": FAILED (feed over the limit on elements)")
+
+
+def test_json_size_is_checked_before_decoding(monkeypatch):
+    at_limit = data.JSONFEED.ljust(feeds.JSON_MAX)
+    assert titles(at_limit) == titles(data.JSONFEED)
+    assert titles(rss(ITEM + " " * feeds.JSON_MAX)) == ["T"]
+
+    def unexpected_decode(_body):
+        pytest.fail("JSON decoding started")
+
+    monkeypatch.setattr(feeds.json, "loads", unexpected_decode)
+    with pytest.raises(FeedError, match="JSON Feed over the size limit"):
+        feeds.parse(at_limit + b" ", SITE)
+
+
+def test_a_large_json_feed_records_the_reason(settings, db):
+    s = settings()
+    sid = data.source(db)
+    body = data.JSONFEED.ljust(feeds.JSON_MAX + 1)
+    reader = fetch.Reader(s, opener=lambda _r, _t: data.Resp(body))
+    fetch.run(db, s, reader=reader)
+    row = db.one("SELECT last_error FROM sources WHERE id = ?", sid)
+    assert row["last_error"] == "JSON Feed over the size limit"
+    assert db.one("SELECT COUNT(*) AS n FROM items")["n"] == 0
