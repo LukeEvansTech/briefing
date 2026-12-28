@@ -98,11 +98,17 @@ To look at the pages with invented data and no network:
 | `BRIEFING_MODEL_SORT`                                              | `self-hosted`   | Model that sorts items                                                                                       |
 | `BRIEFING_MODEL_WRITE`                                             | `claude`        | Model that ranks and summarises                                                                              |
 | `BRIEFING_SMTP_HOST`, `BRIEFING_SMTP_PORT`                         | `25`            | Mail relay                                                                                                   |
-| `BRIEFING_MAIL_FROM`, `BRIEFING_MAIL_TO`                           |                 | Mail sender and recipient (mail needs both and the public URL)                                               |
+| `BRIEFING_MAIL_FROM`, `BRIEFING_MAIL_TO`                           |                 | Mail sender and first recipient (mail needs the sender and the public URL)                                   |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_REFRESH_TOKEN` |                 | Reddit API; without them Reddit sources are skipped                                                          |
 | `BRIEFING_ARCHIVE_TOKEN`                                           |                 | A raindrop.io token: saved articles are sent there too. It opens the whole account                           |
 | `BRIEFING_FAKE_LLM`                                                | off             | Development only: both models answer from the data alone. Refused unless the version ends in `-dev`          |
 | `APP_VERSION`                                                      | `0.0.0-dev`     | Set by the image build                                                                                       |
+
+Each person turns the mail on or off with "Opt in to newsletter" on the Settings page, here or in the
+phone app. It goes to the address they sign in with. The gateway must send their account in
+`X-Signed-In-Account` and that address in `X-Signed-In-Email`, and drop any copy the caller sent.
+The owner of `BRIEFING_MAIL_TO` starts with it on, and anybody else with it off.
+With that setting empty, the email goes only to people who opted in.
 
 Metrics at `/metrics`: `briefing_last_fetch_success_timestamp_seconds`,
 `briefing_last_edition_success_timestamp_seconds`, `briefing_sources_failing`,
