@@ -471,12 +471,12 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
             "sign_out_url": s.common.sign_out_url,
         },
     )
-    # The owner of BRIEFING_MAIL_TO starts opted in to the email, anybody else opted out.
     people.mount(
         app,
         tpl,
         db=db,
         common=s.common,
+        default=True,  # everybody gets the mail until they turn it off
         context=lambda _request: {
             "nav": "settings",
             "version": s.common.version,
