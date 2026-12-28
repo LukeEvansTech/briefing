@@ -23,6 +23,7 @@ from fieldkit import (
     mail,
     metrics,
     pages,
+    people,
     reddit,
     runs,
     scheduler,
@@ -47,6 +48,7 @@ TABS = [
     ("profile", "Profile", "/profile"),
     ("runs", "Runs", "/runs"),
     ("notifications", "Notifications", "/notifications"),
+    ("settings", "Settings", "/settings"),
 ]
 ITEMS = ("item", "items")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -465,6 +467,18 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         db=db,
         context=lambda _request: {
             "nav": "notifications",
+            "version": s.common.version,
+            "sign_out_url": s.common.sign_out_url,
+        },
+    )
+    # The owner of BRIEFING_MAIL_TO starts opted in to the email, anybody else opted out.
+    people.mount(
+        app,
+        tpl,
+        db=db,
+        common=s.common,
+        context=lambda _request: {
+            "nav": "settings",
             "version": s.common.version,
             "sign_out_url": s.common.sign_out_url,
         },

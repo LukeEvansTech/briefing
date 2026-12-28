@@ -17,7 +17,7 @@ import time
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
-from fieldkit import mail, notify, runs, scheduler
+from fieldkit import mail, notify, people, runs, scheduler
 from fieldkit.db import DB
 from fieldkit.mail import Outcome, outcome
 
@@ -505,7 +505,11 @@ def run(
                 if not said:
                     EDITION.finish(db, run_id, "success", f"{day} already built", **tell)
                     return run_id, ALREADY
-                if mail and s.common.mail_on and outcome(said) is Outcome.REJECTED:
+                if (
+                    mail
+                    and people.addressed(db, s.common).mail_on
+                    and outcome(said) is Outcome.REJECTED
+                ):
                     said = _mail(db, s, run_id, day, True)
                 else:
                     EDITION.source(db, run_id, "mail", 0, said)
@@ -545,7 +549,7 @@ def catch_up_due(db: DB, s: Settings, now: dt.datetime | None = None) -> bool:
         return False
     day = here.date().isoformat()
     return not built(db, day) or (
-        s.common.mail_on and outcome(_failure(db, day)) is Outcome.REJECTED
+        people.addressed(db, s.common).mail_on and outcome(_failure(db, day)) is Outcome.REJECTED
     )
 
 

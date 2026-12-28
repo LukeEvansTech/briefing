@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterator
 
-from fieldkit import design, editions, mail, notify, pages, reddit, runs
+from fieldkit import design, editions, mail, notify, pages, people, reddit, runs
 from fieldkit.db import DB
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image
@@ -400,12 +400,12 @@ def deliver(db: DB, s: Settings, day: str, send: Any = mail.send) -> str:
     """Mail the day; its state (``sent``, ``off``, ``failed: ...`` or nothing to send),
     recorded on the day."""
     page = content(db, day)
+    c = people.addressed(db, s.common)  # whoever opted in, as of now
     if empty(page):  # a day with only customer or kit stories is still mailed, with no lead
         state = NOTHING
-    elif not s.common.mail_on:
+    elif not c.mail_on:
         state = "off"
     else:
-        c = s.common
         photos = mail.Photos("briefing")
         page["edition"] = _save_mail(db, page)
         subject, html, text = render(s, page, photos, db)
