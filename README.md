@@ -107,8 +107,9 @@ To look at the pages with invented data and no network:
 Each person turns the mail on or off with "Opt in to newsletter" on the Settings page, here or in the
 phone app. It goes to the address they sign in with. The gateway must send their account in
 `X-Signed-In-Account` and that address in `X-Signed-In-Email`, and drop any copy the caller sent.
-The owner of `BRIEFING_MAIL_TO` starts with it on, and anybody else with it off.
-With that setting empty, the email goes only to people who opted in.
+Everybody starts with it on, from the first time they open the app. An address in `BRIEFING_MAIL_TO` gets
+the email even before its owner opens it.
+With that setting empty, the email goes to whoever has it on.
 
 Metrics at `/metrics`: `briefing_last_fetch_success_timestamp_seconds`,
 `briefing_last_edition_success_timestamp_seconds`, `briefing_sources_failing`,
