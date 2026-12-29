@@ -118,21 +118,29 @@ CREATE TABLE IF NOT EXISTS story_alerts (  -- each one tried (alerts.py): kept w
 );
 """
 
-FTS = """
-CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
+FTS = (
+    """CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
     title, text, content='items', content_rowid='id'
-);
-CREATE TRIGGER IF NOT EXISTS items_fts_add AFTER INSERT ON items BEGIN
+)""",
+    """CREATE TRIGGER IF NOT EXISTS items_fts_add AFTER INSERT ON items BEGIN
   INSERT INTO items_fts (rowid, title, text) VALUES (new.id, new.title, new.text);
-END;
-CREATE TRIGGER IF NOT EXISTS items_fts_del AFTER DELETE ON items BEGIN
+END""",
+    """CREATE TRIGGER IF NOT EXISTS items_fts_del AFTER DELETE ON items BEGIN
   INSERT INTO items_fts (items_fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text);
-END;
-CREATE TRIGGER IF NOT EXISTS items_fts_upd AFTER UPDATE OF title, text ON items BEGIN
+END""",
+    """CREATE TRIGGER IF NOT EXISTS items_fts_upd AFTER UPDATE OF title, text ON items BEGIN
   INSERT INTO items_fts (items_fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text);
   INSERT INTO items_fts (rowid, title, text) VALUES (new.id, new.title, new.text);
-END;
-"""
+END""",
+)
+FTS_FILL = "INSERT INTO items_fts (items_fts) VALUES ('rebuild')"
+# Written in the transaction that fills the index. The table alone does not say it was filled: an
+# older version could stop between making the two.
+FTS_FILLED = "search_index_filled"
+HAS_FTS = (
+    "SELECT 1 FROM sqlite_master WHERE name = 'items_fts'"
+    f" AND EXISTS (SELECT 1 FROM kv WHERE key = '{FTS_FILLED}')"
+)
 
 
 def migrate(c: sqlite3.Connection) -> None:
@@ -182,19 +190,26 @@ def write(db: DB) -> Iterator[sqlite3.Connection]:
 
 
 def has_fts(db: DB) -> bool:
-    return db.one("SELECT 1 FROM sqlite_master WHERE name = 'items_fts'") is not None
+    """Whether the search index is there and holds every item."""
+    return db.one(HAS_FTS) is not None
 
 
 def open_db(path: Path) -> DB:
     db = DB(path, SCHEMA, migrate)
     try:
-        new = not has_fts(db)
-        with db.tx() as c:
-            c.executescript(FTS)
-            if new:  # an index made after items exist starts empty; fill it from them
-                c.execute("INSERT INTO items_fts (items_fts) VALUES ('rebuild')")
-    except sqlite3.OperationalError:  # an SQLite without FTS5: search falls back to LIKE
-        pass
+        with write(db) as c:  # one transaction, so an interrupted start leaves no part of it
+            filled = c.execute(HAS_FTS).fetchone()
+            for statement in FTS:
+                c.execute(statement)
+            if not filled:
+                c.execute(FTS_FILL)
+                c.execute(
+                    "INSERT OR REPLACE INTO kv (key, value) VALUES (?, 'true')", (FTS_FILLED,)
+                )
+    except sqlite3.OperationalError as e:
+        if "no such module" not in str(e):
+            raise
+        # an SQLite without FTS5: search falls back to LIKE
     return db
 
 

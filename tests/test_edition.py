@@ -665,7 +665,7 @@ def test_a_lead_deleted_mid_build_hands_the_lead_on(settings, db):
     leads = [r["id"] for r in db.all("SELECT id FROM items WHERE lead = 1")]
     assert leads == [more[0]]
     counts = json.loads(db.one("SELECT counts FROM days")["counts"])
-    assert counts["items"] == 2 and counts["picks"] == 2
+    assert counts["items"] == 2 and counts["picks"] == 2 and counts["stories"] == 2
 
 
 def test_no_pick_left_leaves_the_day_unbuilt(settings, db):

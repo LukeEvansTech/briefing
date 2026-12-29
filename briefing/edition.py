@@ -668,9 +668,8 @@ def _build(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         failed_n = sum(1 for _, f, *_ in summaries.values() if f == FALLBACK)
         error = f"{failed_n} summaries from feed text: the model gave none" if failed_n else None
         EDITION.source(db, run_id, "articles", read_n, error, took)
-    stories = {merged.get(k, k) for k in (r["story"] or f"#{r['id']}" for r in reps)}
     try:
-        _save(db, day, anchor, rebuild, rows, picks, ranks, summaries, merged, len(stories), left)
+        _save(db, day, anchor, rebuild, rows, picks, ranks, summaries, merged, left)
     except _Gone:
         EDITION.source(db, run_id, "saved", None, "every pick was deleted meanwhile")
         raise RuntimeError("no pick left") from None
@@ -715,7 +714,6 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     ranks: dict[int, tuple[float, str]],
     summaries: dict[int, tuple[str, str, bytes, Told]],
     merged: dict[str, str],
-    stories: int,
     left: int,
 ) -> None:
     with store.write(db) as c:
@@ -732,7 +730,9 @@ def _save(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 raise _Gone  # rolls the day back; recorded once the write lock is free
             rows = [r for r in rows if r["id"] in alive]
             picks = [i for i in picks if i in alive]
-        counts = {"items": len(rows), "stories": stories, "picks": len(picks)}
+        keys = (r["story"] or f"#{r['id']}" for r in rows)  # of the items still here
+        stories = {merged.get(k, k) for k in keys}
+        counts = {"items": len(rows), "stories": len(stories), "picks": len(picks)}
         counts["unsorted"] = left
         if rebuild:
             c.execute(
