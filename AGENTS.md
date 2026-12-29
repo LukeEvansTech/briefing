@@ -93,6 +93,9 @@ file holds what the code does not say.
   half-built day.
 - **A day is built once.** Scheduled runs and the catch-up leave a built day alone; only
   `edition --rebuild` builds it again.
+- **A scheduled run waits for the lock** (`runs.scheduled`, for the fetch and the edition);
+  one started by hand or at start-up is refused at once. Its job returns `False` only when the
+  lock refused it.
 - **Every write is one conditional write.** Votes, source changes and profile texts carry the
   version the form showed; a stale form changes nothing and the page says so. Unchanged fields
   are never rewritten.

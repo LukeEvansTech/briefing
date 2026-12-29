@@ -32,21 +32,10 @@ log = logging.getLogger(__name__)
 SORTING = "sorting"
 LEFT = "left unsorted"
 SORT = "sort"  # the trigger of a sort-only run: it reads no source, so it is never a fetch
+READS = "trigger != 'sort'"  # for the ledger's queries: every run but the sort-only ones
 # a fetch that read something; a sort-only run never counts, whatever its status
-DELIVERED = "status IN ('success', 'partial') AND trigger != 'sort'"
+DELIVERED = f"status IN ('success', 'partial') AND {READS}"
 REDDIT_LEAD = dt.timedelta(hours=2)  # how long before the edition its Reddit read may be
-
-
-def last_started(db: DB) -> float:
-    """Unix time the last fetch that was not cut off started, or 0; sort-only runs left out."""
-    row = db.one(
-        f"SELECT started FROM {FETCH.runs}"  # nosec B608
-        " WHERE status NOT IN ('running', 'interrupted') AND trigger != ? ORDER BY id DESC LIMIT 1",
-        SORT,
-    )
-    return runs.parse(row["started"]).timestamp() if row else 0.0
-
-
 REMOVED = "removed"  # store's note when the source was deleted while it was read
 
 
@@ -316,6 +305,11 @@ def run(
 def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
     """A fetch in the background, for "Fetch now"."""
     return runs.begin(db, lambda t: run(db, s, t) > 0, trigger, name=FETCH_LOCK)
+
+
+def scheduled(db: DB, s: Settings) -> bool | str:
+    """The schedule's fetch, which waits for the lock instead of being lost."""
+    return runs.scheduled(db, s.common, s.fetch_schedule, lambda t: run(db, s, t) > 0, noun="fetch")
 
 
 def plain_names(db: DB) -> Callable[[str], str | None]:

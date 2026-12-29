@@ -563,6 +563,19 @@ def start(db: DB, s: Settings, trigger: str = "manual") -> bool | str:
     return runs.begin(db, job, trigger, name=EDITION_LOCK)
 
 
+def scheduled(db: DB, s: Settings) -> bool | str:
+    """The schedule's edition, which waits for the lock instead of being lost."""
+    day = today(s.common.timezone)  # once: a wait past midnight must not build tomorrow's early
+    return runs.scheduled(
+        db,
+        s.common,
+        s.edition_schedule,
+        lambda t: run(db, s, t, day)[0] > 0,
+        noun="edition",
+        path="/runs/editions",
+    )
+
+
 def _sort(db: DB, s: Settings, run_id: int, anchor: str, sort_model: Any) -> int:
     """Sort what the fetches left unsorted in this edition's window, so a backlog does not
     thin the edition; how many still wait (shown on the day and the run)."""
