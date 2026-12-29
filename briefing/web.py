@@ -551,8 +551,8 @@ def start_jobs(db: DB, s: Settings, copier: copies.Copier) -> None:
     """The schedules, and a catch-up for a run a restart cost. The edition is caught up only
     once today's own time has passed, so a start before it never builds today's early."""
     tz = s.common.timezone
-    scheduler.start(s.fetch_schedule, tz, lambda: fetch.run(db, s), "fetch")
-    scheduler.start(s.edition_schedule, tz, lambda: edition.run(db, s), "edition")
+    scheduler.start(s.fetch_schedule, tz, lambda: fetch.scheduled(db, s), "fetch")
+    scheduler.start(s.edition_schedule, tz, lambda: edition.scheduled(db, s), "edition")
     scheduler.start("30 4 * * *", tz, lambda: copies.expire(db), "retention")
 
     def saved_pass() -> None:
@@ -564,7 +564,7 @@ def start_jobs(db: DB, s: Settings, copier: copies.Copier) -> None:
     scheduler.start("*/5 * * * *", tz, saved_pass, "saved articles")
 
     def catch_up() -> None:
-        if scheduler.missed(s.fetch_schedule, tz, fetch.last_started(db)):
+        if scheduler.missed(s.fetch_schedule, tz, FETCH.last_started(db, fetch.READS)):
             fetch.run(db, s, "start")
         if edition.catch_up_due(db, s):
             edition.run(db, s, "start")
