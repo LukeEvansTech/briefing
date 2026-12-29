@@ -45,6 +45,7 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     max_age_days: int = MAX_AGE_DAYS
     story_alerts: int = 1  # the most stories alerted on in any 24 hours; 0 for none
     allowed_hosts: str = ""
+    person_for_copy: bool = False  # only a signed-in person's open starts a copy
     reddit_id: str = ""
     reddit_secret: str = field(default="", repr=False)
     reddit_refresh: str = field(default="", repr=False)
@@ -80,6 +81,7 @@ def load() -> Settings:
         max_age_days=max(1, env_int("BRIEFING_MAX_AGE_DAYS", MAX_AGE_DAYS)),
         story_alerts=max(0, env_int("BRIEFING_STORY_ALERTS", 1)),
         allowed_hosts=env_str("BRIEFING_ALLOWED_HOSTS"),
+        person_for_copy=env_bool("BRIEFING_REQUIRE_PERSON_FOR_COPY", False),
         reddit_id=env_str("REDDIT_CLIENT_ID"),
         reddit_secret=env_str("REDDIT_CLIENT_SECRET"),
         reddit_refresh=env_str("REDDIT_REFRESH_TOKEN"),
