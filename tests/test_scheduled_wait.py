@@ -2,6 +2,7 @@
 
 import datetime as dt
 import threading
+from types import SimpleNamespace
 
 import pytest
 from briefing import edition, fetch, letter, web
@@ -103,12 +104,31 @@ def test_a_run_that_failed_or_crashed_is_not_tried_again(jobs, kind, monkeypatch
 def test_an_edition_that_waited_past_midnight_is_still_its_own_days(jobs, monkeypatch):
     _, db, caught = jobs
     tonight = dt.date.today()
-    days = iter([tonight.isoformat()])
-    tomorrow = (tonight + dt.timedelta(days=1)).isoformat()
-    monkeypatch.setattr(edition, "today", lambda _tz: next(days, tomorrow))
+    clock = [tonight]
+    monkeypatch.setattr(edition, "today", lambda _tz: clock[0].isoformat())
     due = threading.Thread(target=caught["edition"], daemon=True)
     with EDITION.only(db, EDITION_LOCK):
         due.start()
         due.join(0.3)
+        assert due.is_alive()
+        clock[0] += dt.timedelta(days=1)  # midnight passes before the lock is free
     due.join(15)
     assert [r["day"] for r in db.all("SELECT day FROM days")] == [tonight.isoformat()]
+
+
+@pytest.mark.parametrize("newest, caught_up", [(fetch.SORT, ["start"]), ("manual", [])])
+def test_a_sort_does_not_hide_a_missed_fetch_at_start_up(made, monkeypatch, newest, caught_up):
+    client, db, s = made
+    old = FETCH.start(db, "schedule")
+    FETCH.finish(db, old, status="success")
+    ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)
+    db.run("UPDATE fetch_runs SET started = ? WHERE id = ?", ago.strftime(runs.FORMAT), old)
+    FETCH.finish(db, FETCH.start(db, newest), status="success")
+    ran = []
+    monkeypatch.setattr(scheduler, "start", lambda *_: None)
+    monkeypatch.setattr(edition, "catch_up_due", lambda *_: False)
+    monkeypatch.setattr(fetch, "run", lambda _db, _s, trigger: ran.append(trigger))
+    # the catch-up, run here instead of on its own thread
+    monkeypatch.setattr(web.threading, "Thread", lambda target, **_: SimpleNamespace(start=target))
+    web.start_jobs(db, s, client.app.state.copier)
+    assert ran == caught_up
