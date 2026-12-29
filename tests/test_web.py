@@ -3,10 +3,12 @@
 import json
 import os
 import re
+import sqlite3
 from dataclasses import replace
 from html import unescape
 from pathlib import Path
 
+import pytest
 from briefing import copies, edition, letter, reader, sources, view, votes
 from briefing.db import EDITION, FETCH
 from fieldkit import bookmarks, verdict
@@ -336,6 +338,66 @@ def test_a_search_index_made_after_items_holds_them(settings):
     db = open_db(s.common.db_path)
     assert view.search(db, "number", 1)["pg"].total == 3
     assert sources.delete(db, sid, 1) == "deleted"
+
+
+def without_index(db):
+    with db.tx() as c:  # a database from before the index existed
+        c.executescript(
+            "DROP TRIGGER items_fts_add; DROP TRIGGER items_fts_del; DROP TRIGGER items_fts_upd;"
+            " DROP TABLE items_fts; DELETE FROM kv WHERE key = 'search_index_filled';"
+        )
+
+
+def test_an_index_an_older_version_never_filled_is_filled_once(settings):
+    from briefing import db as store
+
+    path = settings().common.db_path
+    db = store.open_db(path)
+    without_index(db)
+    sid = data.source(db)
+    data.items(db, sid, data.entries(1, prefix="Older"))
+    with db.tx() as c:  # it stopped after making the index and before filling it
+        for statement in store.FTS:
+            c.execute(statement)
+    data.items(db, sid, data.entries(1, prefix="Newer"))
+    assert view.search(db, "number", 1)["pg"].total == 2  # not trusted, so read without it
+    for _ in range(2):
+        db = store.open_db(path)
+        assert store.has_fts(db)
+        found = view.search(db, "number", 1)
+        assert found["pg"].total == 2
+        assert {i["title"] for i in found["items"]} == {"Older number 0", "Newer number 0"}
+
+
+def test_an_interrupted_first_fill_leaves_nothing_and_the_next_start_does_it(settings, monkeypatch):
+    from briefing import db as store
+
+    path = settings().common.db_path
+    db = store.open_db(path)
+    without_index(db)
+    sid = data.source(db)
+    data.items(db, sid, data.entries(1, prefix="Older"))
+    with monkeypatch.context() as m:
+        m.setattr(store, "FTS_FILL", "INSERT INTO nowhere VALUES (1)")
+        with pytest.raises(sqlite3.OperationalError):  # a fault is not taken for a missing FTS5
+            store.open_db(path)
+    assert db.all("SELECT name FROM sqlite_master WHERE name LIKE 'items_fts%'") == []
+    data.items(db, sid, data.entries(1, prefix="Newer"))
+    for _ in range(2):
+        db = store.open_db(path)
+        assert store.has_fts(db) and view.search(db, "number", 1)["pg"].total == 2
+
+
+def test_an_sqlite_without_fts5_still_opens_and_searches(settings, monkeypatch):
+    from briefing import db as store
+
+    path = settings().common.db_path
+    without_index(store.open_db(path))
+    monkeypatch.setattr(store, "FTS", (store.FTS[0].replace("fts5", "fts_absent"),))
+    db = store.open_db(path)
+    assert not store.has_fts(db)
+    data.items(db, data.source(db), data.entries(2))
+    assert view.search(db, "number", 1)["pg"].total == 2
 
 
 def test_a_malformed_address_shows_the_form_with_its_error(made):
