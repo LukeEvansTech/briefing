@@ -9,7 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import Body, Request, Response
-from fieldkit import api, guard, images, pages
+from fieldkit import api, images, pages
 from fieldkit.db import DB
 
 from . import copies, letter, view, votes
@@ -188,7 +188,7 @@ def mount(app: Any, db: DB, copier: copies.Copier, tz: str) -> None:
     @app.get(f"{api.PREFIX}/items/{{item_id}}/article")
     def _article(item_id: int, request: Request) -> dict:
         """The story to read. While ``waiting`` says something, ask again in a moment."""
-        found = copies.view(db, copier if guard.opened_by_person(request) else None, item_id)
+        found = copies.view(db, copier.opened_by(request), item_id)
         if found is None:
             raise api.Problem(404, "This story is no longer here.")
         return {

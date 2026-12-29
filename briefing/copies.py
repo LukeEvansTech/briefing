@@ -22,13 +22,15 @@ import re
 import sqlite3
 import threading
 import urllib.error
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from typing import Any, Callable, NamedTuple
 from warnings import filterwarnings
 from zoneinfo import ZoneInfo
 
-from fieldkit import api, archive, bookmarks, net, retention, runs
+from fastapi import Request
+from fieldkit import api, archive, bookmarks, guard, net, people, retention, runs
 from fieldkit.db import DB
 from PIL import Image, ImageOps
 
@@ -416,6 +418,17 @@ def listed(db: DB, keys: list[str]) -> list[dict[str, Any]]:
     ]
 
 
+def _person(request: Request) -> bool:
+    """Whether the gateway says a person is asking: one account, a UUID as the sign-in service
+    writes it. A program's account is ``client-`` and its name. Nothing else is read: any other
+    header may be the caller's own."""
+    said = request.headers.getlist(people.ACCOUNT)
+    try:
+        return len(said) == 1 and str(uuid.UUID(said[0])) == said[0]
+    except ValueError:
+        return False
+
+
 class Copier:
     """Makes the copies of stories as they are opened, away from the request that asked: a page
     and a model take longer than a phone waits. One at a time for each story, three in all, and at
@@ -426,6 +439,14 @@ class Copier:
         self._lock = threading.Lock()
         self._busy: dict[int, threading.Thread] = {}
         self._room = threading.Semaphore(3)
+
+    def opened_by(self, request: Request) -> Copier | None:
+        """What ``view`` is given for a request that opens a story: this, or None when the open
+        may only read what is stored. Another site never starts a copy, and with
+        ``person_for_copy`` set neither does a program."""
+        if not guard.opened_by_person(request):
+            return None
+        return self if not self.s.person_for_copy or _person(request) else None
 
     def open(self, item: Any) -> bool:
         """Start what the story's copy still needs; whether it is being made now. Past a limit
@@ -516,7 +537,7 @@ def picture_path(item_id: int, name: str = "") -> str:
 def view(db: DB, copier: Copier | None, item_id: int) -> dict | None:
     """A story and its article as the page and the phone show it, or None for no such story.
     ``waiting`` says what is still being made, and is None once nothing is. Without a ``copier``
-    nothing is started: another site made the browser ask."""
+    nothing is started: the open may only read (``Copier.opened_by``)."""
     item = db.one(ITEM, item_id)
     if item is None:
         return None

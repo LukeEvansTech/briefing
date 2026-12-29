@@ -86,6 +86,7 @@ To look at the pages with invented data and no network:
 | `BRIEFING_TZ`                                                      | `Europe/London` | Zone for schedules and times shown                                                                           |
 | `BRIEFING_PUBLIC_URL`                                              |                 | The app's address: links in mail, and an allowed host                                                        |
 | `BRIEFING_ALLOWED_HOSTS`                                           |                 | More hostnames pages answer under (comma-separated)                                                          |
+| `BRIEFING_REQUIRE_PERSON_FOR_COPY`                                 | off             | `on`: only a signed-in person opening a story starts a copy of its article (see below)                       |
 | `BRIEFING_FETCH_SCHEDULE`                                          | `7 * * * *`     | When to fetch (cron)                                                                                         |
 | `BRIEFING_EDITION_SCHEDULE`                                        | `15 6 * * *`    | When to build the edition (cron)                                                                             |
 | `BRIEFING_SCHEDULER`                                               | `on`            | `off` runs no schedule (commands only)                                                                       |
@@ -110,6 +111,15 @@ phone app. It goes to the address they sign in with. The gateway must send their
 Everybody starts with it on, from the first time they open the app. An address in `BRIEFING_MAIL_TO` gets
 the email even before its owner opens it.
 With that setting empty, the email goes to whoever has it on.
+
+Programs that sign in through the gateway can read the articles already copied. To stop them starting
+new copies, set `BRIEFING_REQUIRE_PERSON_FOR_COPY=on`. Opening a story, on its page or in the phone
+app, then starts or finishes a copy only when `X-Signed-In-Account` is there once and is a lower-case
+UUID with hyphens, which is how Pocket ID names a person (a program is `client-` and its client ID).
+Any other open shows what is stored, or the feed's text. The gateway must drop any
+`X-Signed-In-Account` the caller sent and set it from the `sub` of a token it has checked. Leave the
+setting off to run the app by itself with no gateway: nothing sets the header there, so no open would
+start a copy. The edition's copies and saved articles are the same either way.
 
 Metrics at `/metrics`: `briefing_last_fetch_success_timestamp_seconds`,
 `briefing_last_edition_success_timestamp_seconds`, `briefing_sources_failing`,

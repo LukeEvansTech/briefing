@@ -79,6 +79,10 @@ file holds what the code does not say.
   text only. A page that cannot be read shows the feed's text, says the article was not available
   and has no summary. A copy that fails never fails the edition or its mail, and a failure never
   replaces an article already kept.
+- **Opening a story asks `Copier.opened_by` first**, on the page and for the phone. It gives
+  `copies.view` no copier when another site made the browser ask or, with
+  `BRIEFING_REQUIRE_PERSON_FOR_COPY`, when the gateway's account is not a person's. Such an open
+  reads what is stored and starts nothing.
 - **A saved article stays as it was saved.** `copies.keep` looks at the flag in the transaction
   that writes, retention leaves it alone, and a source with one is not removed.
 - **A save never waits for the archive.** Its queue row is written with the flag; the calls are a
