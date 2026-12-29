@@ -119,6 +119,12 @@ def test_sources_are_searched_on_the_page_so_an_open_edit_is_kept(full):
     assert 'data-q="Example News' in page  # the script hides it
 
 
+def test_a_wide_sources_table_scrolls_inside_its_panel(full):
+    page = full[0].get("/sources").text
+    wrapper = '<div class="scroll" tabindex="0" role="region" aria-label="Sources"><table>'
+    assert f'id="source-list">{wrapper}' in page and "</table></div></section>" in page
+
+
 @pytest.mark.parametrize(
     "now, lands", [("/?q=pok", "/?q=pok&"), ("/", "/?"), ("/days", "/?q=old&")]
 )
