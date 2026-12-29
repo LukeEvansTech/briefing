@@ -14,7 +14,7 @@
   {{ p.buttons("/sources" if query else "") }}
 </form>
 {%- if rows %}
-<section class="panel" id="source-list"><table>
+<section class="panel" id="source-list"><div class="scroll" tabindex="0" role="region" aria-label="Sources"><table>
   <thead><tr><th>Source</th><th>Section</th><th>Last 24 hours</th><th>Last 7 days</th><th>Last read</th><th>Score</th><th>Reading</th><th>Change</th></tr></thead>
   <tbody>
   {%- for s in rows %}
@@ -53,7 +53,7 @@
   </tr>
   {%- endfor %}
   </tbody>
-</table></section>
+</table></div></section>
 {%- elif query %}
 {{ p.empty("No source matches", "No source meets these filters.", "Show all", "/sources") }}
 {%- else %}
