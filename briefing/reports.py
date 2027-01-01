@@ -30,7 +30,13 @@ NOTHING = "Nothing read yet."
 
 
 def share(part: int, whole: int) -> str:
-    return f"{round(100 * part / whole)}%" if whole else ""
+    """``part`` of ``whole`` as a whole percent. A few of many are not "0%", nor nearly all "100%"."""
+    if not whole:
+        return ""
+    percent = round(100 * part / whole)
+    if part and not percent:
+        return "under 1%"
+    return "over 99%" if percent == 100 and part < whole else f"{percent}%"
 
 
 def long(day: dt.date) -> str:

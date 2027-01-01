@@ -119,6 +119,17 @@ def drawn(one):
     return one["items"] if one["kind"] == "stats" else one["rows"]
 
 
+def test_a_share_that_rounds_to_nothing_or_to_all_says_so():
+    assert [reports.share(part, 558) for part in (0, 2, 3, 556, 558)] == [
+        "0%",
+        "under 1%",
+        "1%",
+        "over 99%",
+        "100%",
+    ]
+    assert reports.share(0, 0) == ""
+
+
 def test_the_tiles(db):
     seed(db)
     assert section(db, "So far")["items"] == [
