@@ -4,7 +4,7 @@
     {
       "kind": "stats",
       "title": "So far",
-      "note": "Counted from everything still stored: removing a source removes its items. A typical edition is the median of the editions built.",
+      "note": "Counted from everything still stored: removing a source removes its items. A typical edition is the median of what each edition counted when it was built.",
       "empty": "Nothing read yet.",
       "items": [
         {
@@ -189,19 +189,19 @@
     {
       "kind": "bars",
       "title": "Your kit in the news",
-      "note": "Stories read about each entry of your kit list, in an edition or not, and how many were picks.",
+      "note": "Stories read about each entry of your kit list, in an edition or not, and how many of them an edition picked. A story counts once, however many sources carried it.",
       "empty": "No story about your kit list yet.",
       "rows": [
         {
           "label": "Widgetd 4",
           "value": 2,
-          "text": "2 stories \u00b7 1 pick",
+          "text": "2 stories \u00b7 1 picked",
           "share": 1.0
         },
         {
           "label": "Gizmo OS",
           "value": 1,
-          "text": "1 story \u00b7 0 picks",
+          "text": "1 story \u00b7 1 picked",
           "share": 0.5
         }
       ]
@@ -209,13 +209,13 @@
     {
       "kind": "bars",
       "title": "Customer technology in the news",
-      "note": "Stories read about each entry of your customer list, in an edition or not, and how many were picks.",
+      "note": "Stories read about each entry of your customer list, in an edition or not, and how many of them an edition picked. A story counts once, however many sources carried it.",
       "empty": "No story about your customer list yet.",
       "rows": [
         {
           "label": "Example Cloud",
           "value": 2,
-          "text": "2 stories \u00b7 1 pick",
+          "text": "2 stories \u00b7 1 picked",
           "share": 1.0
         }
       ]

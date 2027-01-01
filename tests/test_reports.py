@@ -51,7 +51,7 @@ def seed(db):
     items(db, news, 15, day=MON)
     items(db, news, 4)  # read, and in no edition
     b = items(db, weekly, 20, day=TUE)
-    items(db, gazette, 1, day=TUE, pick=1, section="ai")
+    g = items(db, gazette, 1, day=TUE, pick=1, section="ai")
     items(db, gazette, 24, day=TUE)
     d = items(db, quiet, 30, day=WED)
     items(db, tiny, 1, day=MON, pick=1)  # never sorted: it counts under Everything else
@@ -81,6 +81,9 @@ def seed(db):
     db.run("UPDATE items SET kit = 'Gizmo OS', story = 'gizmo-update' WHERE id = ?", d[6])
     db.run("UPDATE items SET customer = 'Example Cloud', story = 'cloud-a' WHERE id = ?", a[3])
     db.run("UPDATE items SET customer = 'Example Cloud', story = 'cloud-b' WHERE id = ?", d[7])
+    # a pick takes its story's tag from another report, and a story picked twice is one story
+    db.run("UPDATE items SET story = 'gizmo-update' WHERE id = ?", a[4])
+    db.run("UPDATE items SET story = 'cloud-a' WHERE id = ?", g[0])
     for day, state, counts in (
         (MON, "sent", {"items": 40, "stories": 30, "picks": 5, "unsorted": 0}),
         (TUE, "sent", {"items": 50, "stories": 44, "picks": 5}),
@@ -221,13 +224,13 @@ def test_kit_and_customers_are_counted_in_stories(db, monkeypatch):
     seed(db)
     kit = section(db, "Your kit in the news")
     assert [(r["label"], r["value"], r["text"]) for r in kit["rows"]] == [
-        ("Widgetd 4", 2, "2 stories · 1 pick"),  # three items, two of them one story
-        ("Gizmo OS", 1, "1 story · 0 picks"),
+        ("Widgetd 4", 2, "2 stories · 1 picked"),  # three items, two of them one story
+        ("Gizmo OS", 1, "1 story · 1 picked"),  # the pick is another source's report of it
     ]
     assert "Shows" not in kit["note"]
     customers = section(db, "Customer technology in the news")
     assert [(r["label"], r["text"]) for r in customers["rows"]] == [
-        ("Example Cloud", "2 stories · 1 pick")
+        ("Example Cloud", "2 stories · 1 picked")  # one of them picked on two days
     ]
     monkeypatch.setattr(reports, "SHOWN", 1)
     kit = section(db, "Your kit in the news")
@@ -260,6 +263,12 @@ def test_sources_with_nothing_in_an_edition_are_not_an_error(db):
         "value": "0",
         "note": "no picks yet",
     }
+    db.run("INSERT INTO days (day, built_at) VALUES (?, ?)", MON, f"{MON} 06:15:00")
+    db.run("UPDATE items SET day = ?", MON)  # an edition whose counts were never written
+    assert built(db)[0]["items"][:2] == [
+        {"label": "Editions mailed", "value": "0", "note": "of 1 built"},
+        {"label": "A typical edition", "value": "none", "note": "its counts were not kept"},
+    ]
 
 
 def test_the_page_has_its_tab_and_the_phone_is_sent_the_same_sections(made):

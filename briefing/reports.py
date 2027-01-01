@@ -3,7 +3,8 @@
 An item "in an edition" has a ``day``: its story was ranked that day. A pick is one item, the
 one the edition showed for its story, so a story several sources carried is a pick for one of
 them. Items are kept for good, but removing a source removes its items, and its part in every
-figure here. Nothing records a story being opened or read, so nothing here counts that."""
+figure here but the typical edition, which is what each edition counted when it was built.
+Nothing records a story being opened or read, so nothing here counts that."""
 
 from __future__ import annotations
 
@@ -59,7 +60,8 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
         values = [c[key] for c in counts if isinstance(c.get(key), (int, float))]
         return round(statistics.median(values)) if values else None
 
-    typical: tuple[Any, ...] = ("A typical edition", None, "no edition built yet")
+    unknown = "its counts were not kept" if days else "no edition built yet"
+    typical: tuple[Any, ...] = ("A typical edition", None, unknown)
     stories, items, picks = median("stories"), median("items"), median("picks")
     if stories is not None and items is not None and picks is not None:
         words = f"from {items:,} items, with {pages.count(picks, 'pick')}"
@@ -83,7 +85,7 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
             of("Good votes", n["good"], n["votes"], "no votes yet"),
         ],
         note="Counted from everything still stored: removing a source removes its items. A typical"
-        " edition is the median of the editions built.",
+        " edition is the median of what each edition counted when it was built.",
         empty=NOTHING,
     )
 
@@ -219,15 +221,21 @@ def about(con: sqlite3.Connection) -> dict[str, Any]:
 
 
 def in_the_news(con: sqlite3.Connection, column: str, title: str, whose: str) -> dict[str, Any]:
-    """Stories about each entry of the kit or customer list. A story several sources carried,
-    or carried twice, is one story."""
+    """Stories about each entry of the kit or customer list, and how many of them were picked.
+    A story is one however many sources carried it or editions picked it, and it was picked when
+    any report of it was: a pick takes the tag of another report of its story (``letter.beside``).
+    """
     rows = con.execute(
-        f"SELECT {column} name, COUNT(DISTINCT COALESCE(story, '#' || id)) stories,"  # nosec B608
-        f" COALESCE(SUM(pick), 0) picks FROM items WHERE COALESCE({column}, '') != ''"
-        " GROUP BY 1 ORDER BY stories DESC, picks DESC, name"
+        f"WITH tagged AS (SELECT DISTINCT {column} name, COALESCE(story, '#' || id) story"  # nosec B608
+        f" FROM items WHERE COALESCE({column}, '') != ''),"
+        " picked AS (SELECT DISTINCT COALESCE(story, '#' || id) story FROM items WHERE pick = 1)"
+        " SELECT t.name, COUNT(*) stories, COUNT(p.story) picked FROM tagged t"
+        " LEFT JOIN picked p ON p.story = t.story GROUP BY t.name"
+        " ORDER BY stories DESC, picked DESC, t.name"
     ).fetchall()
     note = (
-        f"Stories read about each entry of {whose}, in an edition or not, and how many were picks."
+        f"Stories read about each entry of {whose}, in an edition or not, and how many of them an"
+        " edition picked. A story counts once, however many sources carried it."
     )
     if len(rows) > SHOWN:
         note += f" Shows the {SHOWN} of {len(rows)} entries with the most stories."
@@ -237,8 +245,7 @@ def in_the_news(con: sqlite3.Connection, column: str, title: str, whose: str) ->
             (
                 r["name"],
                 r["stories"],
-                f"{pages.count(r['stories'], 'story', 'stories', sep=True)}"
-                f" · {pages.count(r['picks'], 'pick')}",
+                f"{pages.count(r['stories'], 'story', 'stories', sep=True)} · {r['picked']:,} picked",
             )
             for r in rows[:SHOWN]
         ],
