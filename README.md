@@ -48,7 +48,10 @@ items up and down.
   An article saved while no token is set is sent once there is one.
 - **Pages**: Today (the newest edition), Days, a day with every item and filters, Search
   (SQLite full-text search when the build has FTS5, otherwise plain matching), Sources,
-  Profile (profile, kit and customer texts, and what the votes taught) and Runs.
+  Profile (profile, kit and customer texts, and what the votes taught), Reports (figures
+  about what was read: which sources' items become picks, the share of Good votes each week,
+  why stories missed, and what the picks, the kit and the customer technology were about) and
+  Runs.
 - Good or Bad on any item adjusts its source's score and its section's score (each
   within plus or minus 20); the ranking model reads both.
 

@@ -185,7 +185,7 @@ def test_a_rebuild_takes_the_days_items_and_newer_ones(settings, db):
     edition.run(db, s, mail=False, model=data.Model(answer), read=lambda _u: "")
     day = db.one("SELECT day FROM days")["day"]
     db.run("UPDATE items SET fetched = '2000-01-01 00:00:00'")  # the day's own, long ago
-    db.run("UPDATE days SET built_at = '2000-01-01 00:00:01'")
+    db.run("UPDATE days SET built_at = '2000-01-01 00:00:01', mailed_at = '2000-01-01 00:05:00'")
     sid = data.source(db, "Later", "https://later.example/feed")
     later = data.items(db, sid, data.entries(2, prefix="Later"))
     db.run(
@@ -196,6 +196,7 @@ def test_a_rebuild_takes_the_days_items_and_newer_ones(settings, db):
         db, s, day=day, rebuild=True, mail=False, model=data.Model(answer), read=lambda _u: ""
     )
     assert said == "built"
+    assert db.one("SELECT mailed_at FROM days")["mailed_at"] is None  # this build was not mailed
     got = {r["id"] for r in db.all("SELECT id FROM items WHERE day = ?", day)}
     assert got == set(first) | set(later)
 

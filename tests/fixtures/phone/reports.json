@@ -1,0 +1,224 @@
+{
+  "generated": "2026-01-02T08:00:00Z",
+  "sections": [
+    {
+      "kind": "stats",
+      "title": "So far",
+      "note": "Counted from everything still stored: removing a source removes its items. A typical edition is the median of what each edition counted when it was built.",
+      "empty": "Nothing read yet.",
+      "items": [
+        {
+          "label": "Editions mailed",
+          "value": "3",
+          "note": "of 4 built"
+        },
+        {
+          "label": "A typical edition",
+          "value": "37 stories",
+          "note": "from 44 items, with 5 picks"
+        },
+        {
+          "label": "Items read",
+          "value": "122",
+          "note": "97% reached an edition"
+        },
+        {
+          "label": "Sources with a pick",
+          "value": "4 of 7",
+          "note": "57%"
+        },
+        {
+          "label": "Picks voted on",
+          "value": "3 of 9",
+          "note": "33%"
+        },
+        {
+          "label": "Good votes",
+          "value": "10 of 14",
+          "note": "71%"
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Sources that earn their place",
+      "note": "The share of each source's items in editions that became picks, highest first. Covers the 4 of 6 sources turned on with 20 or more such items. In one edition, a story several sources carried is a pick for one of them only.",
+      "empty": "No source has 20 items in editions and a pick yet.",
+      "rows": [
+        {
+          "label": "Example News",
+          "value": 25.0,
+          "text": "25% \u00b7 5 of 20",
+          "share": 0.25
+        },
+        {
+          "label": "Gadget Gazette",
+          "value": 4.0,
+          "text": "4% \u00b7 1 of 25",
+          "share": 0.04
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Sources with the fewest picks",
+      "note": "The lowest of the same sources by the same measure: the feeds to think about dropping. Among equals, the one with more items comes first.",
+      "empty": "No other source has enough items in editions yet.",
+      "head": ["Source", "Items", "Picks", "Share"],
+      "rows": [
+        ["Quiet Quarterly", "30", "0", "0%"],
+        ["Widget Weekly", "20", "0", "0%"]
+      ]
+    },
+    {
+      "kind": "trend",
+      "title": "Good votes each week",
+      "note": "Each point is a week, Monday to Sunday: the percent of its votes that were Good. A week with fewer than 5 votes is left out, as a few votes make a wild share. Weeks shown: 2 of 3 with votes.",
+      "empty": "No week has 5 votes yet.",
+      "panels": [
+        {
+          "title": "",
+          "sentence": "83% of votes were Good in the week of 9 Mar 2026 (5 of 6), against 40% over the 1 week shown before it (2 of 5).",
+          "tone": "plain",
+          "emptyText": "No week has 5 votes yet.",
+          "points": [
+            {
+              "at": "2026-03-02",
+              "value": 40.0,
+              "label": "Week of 2 Mar 2026 \u00b7 40% \u00b7 2 of 5 votes"
+            },
+            {
+              "at": "2026-03-09",
+              "value": 83.0,
+              "label": "Week of 9 Mar 2026 \u00b7 83% \u00b7 5 of 6 votes"
+            }
+          ],
+          "ticks": [
+            {
+              "value": 40,
+              "label": "40"
+            },
+            {
+              "value": 60,
+              "label": "60"
+            },
+            {
+              "value": 80,
+              "label": "80"
+            },
+            {
+              "value": 100,
+              "label": "100"
+            }
+          ],
+          "refs": [],
+          "line": {
+            "points": [
+              {
+                "at": "2026-03-02",
+                "value": 40.0
+              },
+              {
+                "at": "2026-03-09",
+                "value": 83.0
+              }
+            ]
+          }
+        }
+      ],
+      "figuresLabel": "Show the figures"
+    },
+    {
+      "kind": "bars",
+      "title": "Why stories miss",
+      "note": "The reasons given with a Bad vote: 3 of 4 Bad votes gave one. A vote can give several, so the bars can add up to more.",
+      "empty": "No Bad vote with a reason yet.",
+      "rows": [
+        {
+          "label": "Not interested",
+          "value": 2,
+          "text": "2 votes",
+          "share": 1.0
+        },
+        {
+          "label": "Old news",
+          "value": 1,
+          "text": "1 vote",
+          "share": 0.5
+        },
+        {
+          "label": "Thin",
+          "value": 1,
+          "text": "1 vote",
+          "share": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "What the picks are about",
+      "note": "Every pick so far, by the section it was sorted into. Each share is of all 9 picks.",
+      "empty": "No picks yet.",
+      "rows": [
+        {
+          "label": "Security",
+          "value": 3,
+          "text": "3 picks \u00b7 33%",
+          "share": 1.0
+        },
+        {
+          "label": "AI and coding agents",
+          "value": 3,
+          "text": "3 picks \u00b7 33%",
+          "share": 1.0
+        },
+        {
+          "label": "Everything else",
+          "value": 2,
+          "text": "2 picks \u00b7 22%",
+          "share": 0.6667
+        },
+        {
+          "label": "Retro gaming",
+          "value": 1,
+          "text": "1 pick \u00b7 11%",
+          "share": 0.3333
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Your kit in the news",
+      "note": "Stories read about each entry of your kit list, in an edition or not, and how many of them an edition picked. A story counts once, however many sources carried it.",
+      "empty": "No story about your kit list yet.",
+      "rows": [
+        {
+          "label": "Widgetd 4",
+          "value": 2,
+          "text": "2 stories \u00b7 1 picked",
+          "share": 1.0
+        },
+        {
+          "label": "Gizmo OS",
+          "value": 1,
+          "text": "1 story \u00b7 1 picked",
+          "share": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Customer technology in the news",
+      "note": "Stories read about each entry of your customer list, in an edition or not, and how many of them an edition picked. A story counts once, however many sources carried it.",
+      "empty": "No story about your customer list yet.",
+      "rows": [
+        {
+          "label": "Example Cloud",
+          "value": 2,
+          "text": "2 stories \u00b7 1 picked",
+          "share": 1.0
+        }
+      ]
+    }
+  ]
+}
