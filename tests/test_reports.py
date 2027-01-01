@@ -263,6 +263,23 @@ def test_an_edition_is_mailed_when_its_own_build_was_delivered(db):
     assert built(db)[0]["items"][0]["value"] == "0"
 
 
+def test_mailed_editions_are_still_told_when_every_source_is_gone(db):
+    seed(db)
+    db.run("DELETE FROM sources")  # and every item with them
+    assert built(db)[0]["items"] == [
+        {"label": "Editions mailed", "value": "3", "note": "of 3 built"},
+        {
+            "label": "A typical edition",
+            "value": "37 stories",
+            "note": "from 44 items, with 5 picks",
+        },
+        {"label": "Items read", "value": "0", "note": "none stored now"},
+        {"label": "Sources with a pick", "value": "0", "note": "no sources"},
+        {"label": "Picks voted on", "value": "0", "note": "no picks yet"},
+        {"label": "Good votes", "value": "0", "note": "no votes yet"},
+    ]
+
+
 def test_sources_that_share_a_title_keep_their_number(db):
     for n in (1, 2):
         sid = data.source(db, "Example News", f"https://{n}.example/feed")

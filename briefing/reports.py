@@ -44,14 +44,14 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
         " COALESCE(SUM(pick), 0) picks, COALESCE(SUM(pick AND vote IS NOT NULL), 0) judged,"
         " COUNT(vote) votes, COALESCE(SUM(vote IS 'good'), 0) good FROM items"
     ).fetchone()
-    if not n["items"]:
-        return fk.stats("So far", [], empty=NOTHING)
     days = con.execute(  # as edition.built: a mailed day is an edition though its items are gone
         "SELECT mail_state, mailed_at, built_at, counts FROM days d"
         f" WHERE d.mail_state = 'sent' OR {HAS_ITEMS}"  # nosec B608
     ).fetchall()
+    if not n["items"] and not days:  # with every source removed, the mailed editions are still told
+        return fk.stats("So far", [], empty=NOTHING)
     # a resend that failed leaves the first delivery's time, and a rebuild is later than it
-    mailed = sum(r["mail_state"] == "sent" or (r["mailed_at"] or "") >= r["built_at"] for r in days)
+    mailed = sum(r["mail_state"] == "sent" or (r["mailed_at"] or "") > r["built_at"] for r in days)
     sources = con.execute(
         "SELECT COUNT(*) n, COALESCE(SUM(EXISTS"
         " (SELECT 1 FROM items i WHERE i.source_id = s.id AND i.pick)), 0) picked FROM sources s"
@@ -70,6 +70,11 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
         words = f"from {items:,} items, with {pages.count(picks, 'pick')}"
         typical = (typical[0], pages.count(stories, "story", "stories", sep=True), words)
 
+    of_items = ("Items read", 0, "none stored now")
+    if n["items"]:
+        reached = f"{share(n['placed'], n['items'])} reached an edition"
+        of_items = ("Items read", n["items"], reached)
+
     def of(label: str, part: int, whole: int, none: str) -> tuple[Any, ...]:
         return (label, f"{part:,} of {whole:,}", share(part, whole)) if whole else (label, 0, none)
 
@@ -78,7 +83,7 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
         [
             ("Editions mailed", mailed, f"of {len(days):,} built"),
             typical,
-            ("Items read", n["items"], f"{share(n['placed'], n['items'])} reached an edition"),
+            of_items,
             of("Sources with a pick", sources["picked"], sources["n"], "no sources"),
             of("Picks voted on", n["judged"], n["picks"], "no picks yet"),
             of("Good votes", n["good"], n["votes"], "no votes yet"),
