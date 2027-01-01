@@ -121,6 +121,57 @@ def test_a_story_the_edition_carried_is_not_told_by_a_later_report(on, told):
     assert alerts.run(db, s, NOON) == 0 and not told.sent
 
 
+@pytest.mark.parametrize("urgent", [0, 1])
+def test_a_story_the_edition_carried_is_told_once_when_it_becomes_exploited(on, told, urgent):
+    s, db = on(BRIEFING_STORY_ALERTS="5")
+    tag(db, 0, story="one flaw", day="2026-01-20", urgent=urgent, exploited=0)
+    tag(db, 1, story="one flaw", exploited=1)
+    assert alerts.run(db, s, NOON) == 1
+    tag(db, 2, at=NOON + HOUR, story="one flaw", exploited=1)
+    assert alerts.run(db, s, NOON + HOUR) == 0
+    db.run("UPDATE items SET day = '2026-01-21' WHERE day IS NULL")
+    for n, after in ((3, 2 * DAY), (4, 6 * DAY)):
+        tag(db, n, at=NOON + after, story="one flaw", exploited=1)
+        assert alerts.run(db, s, NOON + after) == 0
+    assert [title for title, *_ in told.sent] == ["Widgetd 4: Story number 1"]
+
+
+def test_a_story_told_as_critical_is_told_again_when_exploited(on, told):
+    s, db = on()
+    tag(db, 0, story="one flaw", exploited=0)
+    assert alerts.run(db, s, NOON) == 1
+    db.run("UPDATE items SET day = '2026-01-21'")
+    tag(db, 1, at=NOON + HOUR, story="one flaw", exploited=1)
+    assert alerts.run(db, s, NOON + HOUR) == 0  # the day's one alert is used
+    tag(db, 2, at=NOON + DAY + HOUR, story="one flaw", exploited=1)
+    assert alerts.run(db, s, NOON + DAY + HOUR) == 1 and len(told.sent) == 2
+
+
+@pytest.mark.parametrize(
+    "carried, later",
+    [
+        ({"exploited": 0}, {"exploited": 0}),  # critical then, and critical still
+        ({"exploited": 1}, {"exploited": 1}),  # the edition said so
+        ({"exploited": None}, {"exploited": 1}),  # urgent, from before exploited was stored
+        ({"exploited": 0}, {"exploited": 1, "story": "other flaw"}),  # the kit entry rests
+        ({"exploited": 0, "story": None}, {"exploited": 1, "story": None}),  # no key to go by
+    ],
+)
+def test_a_carried_story_is_not_told_again_otherwise(on, told, carried, later):
+    s, db = on()
+    tag(db, 0, day="2026-01-20", **{"story": "one flaw"} | carried)
+    tag(db, 1, **{"story": "one flaw"} | later)
+    assert alerts.run(db, s, NOON) == 0 and not told.sent
+
+
+def test_an_exploited_story_still_rests_for_another_alert_of_its_kit_entry(on, told):
+    s, db = on(BRIEFING_STORY_ALERTS="5")
+    tag(db, 0, story="one flaw", day="2026-01-20", urgent=0, exploited=0)
+    db.run("INSERT INTO story_alerts (at, kit, story) VALUES (?, 'Widgetd 4', 'x')", str(NOON)[:19])
+    tag(db, 1, story="one flaw", exploited=1)
+    assert alerts.run(db, s, NOON) == 0 and not told.sent
+
+
 @pytest.mark.parametrize("day, sent", [("2026-01-14", 0), ("2026-01-13", 1)])
 def test_a_product_the_edition_flagged_rests_under_any_story_key(on, told, day, sent):
     s, db = on()

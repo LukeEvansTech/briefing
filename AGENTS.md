@@ -40,7 +40,9 @@ file holds what the code does not say.
 - **No `seen` table.** Every item is stored in `items`, so what is new is a query, not a set.
 - **A story alert is rare on purpose** (`alerts.py`). The sort model's `urgent` tag chooses the
   story; the code only holds back: 1 in 24 hours (`BRIEFING_STORY_ALERTS`), none for a kit entry or a
-  story that an alert or an edition told of in 7 days, none at night, none without a date. The edition's mail is where the rest are
+  story that an alert or an edition told of in 7 days, none at night, none without a date. One
+  exception to the 7 days, once per story: an edition carried it and a later report with the same
+  story key is the first tagged `exploited` (`alerts.AGAIN`). The day's limit still holds. The edition's mail is where the rest are
   read, tagged "Would have alerted"; one that was sent is
   tagged "Alerted" there (only under Affects your kit, where the tags are). Loosen a limit only
   after replaying it over the stored tags: 41 tags in 13 days came to 6 alerts.

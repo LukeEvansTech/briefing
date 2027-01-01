@@ -150,6 +150,9 @@ def migrate(c: sqlite3.Connection) -> None:
     add_column(c, "items", "picture", "TEXT NOT NULL DEFAULT ''")  # its address; image is the bytes
     add_column(c, "items", "alerted", "TEXT")  # when an alert of it was sent (alerts.py)
     add_column(c, "items", "reasons", "TEXT NOT NULL DEFAULT ''")
+    # whether the report says the flaw is being exploited (alerts.AGAIN); NULL from before it was asked
+    add_column(c, "items", "exploited", "INTEGER")
+    add_column(c, "story_alerts", "exploited", "INTEGER")
     # a rebuild once kept the time an earlier build was mailed; that build is gone
     c.execute("UPDATE days SET mailed_at = NULL WHERE mailed_at < built_at")
     # "off topic" was renamed on the day it shipped; a vote given that day keeps its reason
