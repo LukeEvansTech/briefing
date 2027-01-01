@@ -10,6 +10,7 @@ is a row of the run in the ledger, and sorting is one more.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import logging
 import re
 import time
@@ -19,7 +20,7 @@ from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
-from fieldkit import notify, runs, scheduler
+from fieldkit import health, notify, runs, scheduler
 from fieldkit.db import DB
 
 from . import alerts, feeds, models, reddit, sort
@@ -328,6 +329,13 @@ def plain_names(db: DB) -> Callable[[str], str | None]:
     return name
 
 
+@functools.cache
+def watch(db: DB) -> health.Watch:
+    """Whether each feed still works, under its title as it is now. One for each database, so that
+    the alert, the pages and the phone share an answer."""
+    return health.Watch(ledger=FETCH, naming=lambda: plain_names(db), items=("item", "items"))
+
+
 def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, model: Any) -> int:
     run_id = FETCH.start(db, trigger)
     try:
@@ -360,7 +368,7 @@ def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, mo
         why = None
         if errors and not read_any:
             why = errors[0] if len(set(errors)) == 1 else f"all {len(errors)} sources failed"
-        FETCH.finish(db, run_id, error=why, common=s.common, noun="fetch", shown=plain_names(db))
+        FETCH.finish(db, run_id, error=why, common=s.common, noun="fetch", sources=watch(db))
     except Exception as e:
         # the alert first: a write that fails (a full disk) must not silence it
         notify.crashed(db, s.common, e, noun="fetch")

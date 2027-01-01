@@ -376,6 +376,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         plural="fetches",
         context=runs_context("editions"),
         source_seconds=True,
+        sources=fetch.watch(db),
     )
     pages.runs_page(
         app,
@@ -517,6 +518,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         tz=tz,
         lock=FETCH_LOCK,
         ledgers={"edition": (EDITION, EDITION_LOCK)},  # a failed build is in the metrics too
+        sources=fetch.watch(db),
     )
     # api.mount adds the phone's device routes and the history of what was sent.
     api.mount(
@@ -537,6 +539,7 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         doing="Fetching",
         plural="fetches",
         common=s.common,  # a crash the phone app reports is told
+        sources=fetch.watch(db),
     )
     phone.mount(app, db, copier, tz)
     phone_setup.mount(app, db, check_source, reddit_ok)
