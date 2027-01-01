@@ -27,7 +27,11 @@ from fieldkit import (
     reddit,
 )
 from fieldkit import reports as fkreports
-from fieldkit import runs, scheduler, verdict
+from fieldkit import (
+    runs,
+    scheduler,
+    verdict,
+)
 from fieldkit.db import DB
 
 from . import copies
