@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from briefing import reports
+from briefing.db import open_db
 
 from . import data
 
@@ -39,7 +40,8 @@ def vote(db, item_id, verdict, at, reasons=""):
 
 
 def seed(db):
-    """Seven invented sources and three editions, Monday 2 to Wednesday 4 March 2026."""
+    """Seven invented sources and four editions, Sunday 1 to Wednesday 4 March 2026. Sunday's
+    sources have been removed since."""
     names = ("Example News", "Widget Weekly", "Gadget Gazette", "Quiet Quarterly", "Tiny Feed")
     news, weekly, gazette, quiet, tiny, off, _unread = (
         data.source(db, name, f"https://{n}.example/feed")
@@ -266,6 +268,19 @@ def test_an_edition_stays_mailed_after_a_resend_failed(db):
         "value": "1",
         "note": "of 1 built",
     }
+
+
+def test_a_delivery_time_from_before_a_rebuild_is_dropped_at_start(db):
+    db.run(
+        "INSERT INTO days (day, built_at, mailed_at) VALUES (?, ?, ?), (?, ?, ?)",
+        *(MON, f"{MON} 09:00:00", f"{MON} 06:20:00"),  # built again after it was mailed
+        *(TUE, f"{TUE} 06:15:00", f"{TUE} 06:20:00"),
+    )
+    again = open_db(db.path)
+    assert [r["mailed_at"] for r in again.all("SELECT mailed_at FROM days ORDER BY day")] == [
+        None,
+        f"{TUE} 06:20:00",
+    ]
 
 
 def test_mailed_editions_are_still_told_when_every_source_is_gone(db):
