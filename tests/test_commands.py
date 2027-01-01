@@ -3,7 +3,7 @@
 from briefing import __main__ as cli
 from briefing import fetch
 from briefing.db import open_db
-from fieldkit import net, push
+from fieldkit import health, net, push
 
 from . import data
 
@@ -218,15 +218,18 @@ def test_a_feed_down_for_three_days_is_told_by_its_title(settings, monkeypatch):
         "fieldkit.notify._apprise", lambda _u, *said: alerts.append(said[:2]) or "sent"
     )
     four_days(db, lambda: fetch.run(db, s, reader=Reader()))
-    names = f"A feed, Sample Feed, Twin (#{twins[0]}), Twin (#{twins[1]}), b.example"
-    end = ". No more alerts about each until it has worked again."
-    assert alerts == [("Problem: 5 sources have failed for 3 days", names + end)]
+    names = ("A feed", "b.example", "Sample Feed", f"Twin (#{twins[0]})", f"Twin (#{twins[1]})")
+    said = [f"{name}: The site had an error of its own, for 3 days." for name in names]
+    end = "No more alerts about each until it has recovered."
+    assert alerts == [("Problem: 5 sources need a look", "\n".join([*said, end]))]
+    found, _ = health.survey(db, fetch.watch(db), s.common.timezone)
+    assert [h.name for h in found if h.state == "down"] == list(names)
 
     # every feed down: the failed fetch says so, and sorting does not count as a feed read
     alerts.clear()
     db.run("DELETE FROM fetch_runs")
     db.run("DELETE FROM fetch_run_sources")
-    db.run("DELETE FROM kv WHERE key LIKE 'fk_fail%'")
+    db.run("DELETE FROM kv WHERE key LIKE 'fk_sources_told%'")
     down.add(good)
     four_days(db, lambda: fetch.run(db, s, reader=Reader()))
     assert [title for title, _ in alerts] == ["Problem: the fetch failed"]
@@ -341,3 +344,21 @@ def test_a_sort_that_leaves_items_out_is_partial(settings):
         fetch.SORTING,
     )
     assert sorting["count"] == 1 and sorting["error"] == "2 items not sorted"
+
+
+def test_every_feed_says_whether_it_works(made):
+    client, db, s = made
+    data.source(db, "Sample Feed", "https://a.example/feed")
+
+    class Reader:
+        def read(self, _src):
+            return data.entries(2), None, None
+
+    fetch.run(db, s, reader=Reader())
+    assert "See each source" in client.get("/runs").text
+    assert "See each source" not in client.get("/runs/editions").text
+    page = client.get("/runs/sources").text
+    assert "Sample Feed" in page and "sorting" not in page
+    assert client.get("/api/v1/source-health/sample-feed").json()["latest"] == 2
+    # the app's own list of feeds keeps its route
+    assert "outages" not in client.get("/api/v1/sources").json()
