@@ -333,7 +333,12 @@ def plain_names(db: DB) -> Callable[[str], str | None]:
 def watch(db: DB) -> health.Watch:
     """Whether each feed still works, under its title as it is now. One for each database, so that
     the alert, the pages and the phone share an answer."""
-    return health.Watch(ledger=FETCH, naming=lambda: plain_names(db), items=("item", "items"))
+    return health.Watch(
+        ledger=FETCH,
+        naming=lambda: plain_names(db),
+        items=("item", "items"),
+        counts_new=True,  # a fetch records the items it stored for the first time
+    )
 
 
 def _run(db: DB, s: Settings, trigger: str, only: int | None, reader: Reader, model: Any) -> int:
