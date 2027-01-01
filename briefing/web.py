@@ -25,15 +25,14 @@ from fieldkit import (
     pages,
     people,
     reddit,
-    runs,
-    scheduler,
-    verdict,
 )
+from fieldkit import reports as fkreports
+from fieldkit import runs, scheduler, verdict
 from fieldkit.db import DB
 
 from . import copies
 from . import db as store
-from . import edition, fetch, letter, phone, phone_setup, sources, view, votes
+from . import edition, fetch, letter, phone, phone_setup, reports, sources, view, votes
 from .config import SECTIONS, Settings
 from .db import EDITION, EDITION_LOCK, FETCH, FETCH_LOCK, open_db
 
@@ -46,6 +45,7 @@ TABS = [
     ("saved", "Saved", "/saved"),
     ("sources", "Sources", "/sources"),
     ("profile", "Profile", "/profile"),
+    ("reports", "Reports", "/reports"),
     ("runs", "Runs", "/runs"),
     ("notifications", "Notifications", "/notifications"),
     ("settings", "Settings", "/settings"),
@@ -458,6 +458,17 @@ def create_app(  # pylint: disable=too-many-locals,too-many-statements
         title="Saved articles",
         context=lambda _request: {
             "nav": "saved",
+            "version": s.common.version,
+            "sign_out_url": s.common.sign_out_url,
+        },
+    )
+    fkreports.mount(
+        app,
+        tpl,
+        build=lambda con: reports.build(con, tz),
+        db=db,
+        context=lambda _request: {
+            "nav": "reports",
             "version": s.common.version,
             "sign_out_url": s.common.sign_out_url,
         },
