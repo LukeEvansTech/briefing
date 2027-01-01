@@ -88,7 +88,8 @@ def seed(db):
         (MON, "sent", {"items": 40, "stories": 30, "picks": 5, "unsorted": 0}),
         (TUE, "sent", {"items": 50, "stories": 44, "picks": 5}),
         (WED, "", {}),  # built and not mailed, its counts lost
-        ("2026-03-05", "sent", {"items": 900}),  # a day with no items is no edition
+        ("2026-03-01", "sent", {"items": 44, "stories": 37, "picks": 5}),  # its sources are gone
+        ("2026-03-05", "", {"items": 900}),  # never mailed and with no items: no edition
     ):
         db.run(
             "INSERT INTO days (day, built_at, mail_state, counts) VALUES (?, ?, ?, ?)",
@@ -118,11 +119,11 @@ def drawn(one):
 def test_the_tiles(db):
     seed(db)
     assert section(db, "So far")["items"] == [
-        {"label": "Editions mailed", "value": "2", "note": "of 3 built"},
+        {"label": "Editions mailed", "value": "3", "note": "of 4 built"},
         {
             "label": "A typical edition",
             "value": "37 stories",
-            "note": "from 45 items, with 5 picks",
+            "note": "from 44 items, with 5 picks",
         },
         {"label": "Items read", "value": "122", "note": "97% reached an edition"},
         {"label": "Sources with a pick", "value": "4 of 7", "note": "57%"},
@@ -246,6 +247,28 @@ def test_an_empty_database_says_so_in_every_section(made):
     assert page.status_code == 200
     for one in sections:
         assert one["empty"] != "Nothing to show yet." and one["empty"] in page.text
+
+
+def test_an_edition_is_mailed_when_its_own_build_was_delivered(db):
+    items(db, data.source(db), 1, day=MON)
+    db.run(  # delivered, then a resend by hand failed: it was still mailed
+        "INSERT INTO days (day, built_at, mailed_at, mail_state) VALUES (?, ?, ?, ?)",
+        MON,
+        f"{MON} 06:15:00",
+        f"{MON} 06:20:00",
+        "failed: the relay refused it",
+    )
+    assert built(db)[0]["items"][0]["value"] == "1"
+    db.run("UPDATE days SET built_at = ?, mail_state = ''", f"{MON} 09:00:00")  # built again since
+    assert built(db)[0]["items"][0]["value"] == "0"
+
+
+def test_sources_that_share_a_title_keep_their_number(db):
+    for n in (1, 2):
+        sid = data.source(db, "Example News", f"https://{n}.example/feed")
+        items(db, sid, reports.ENOUGH, day=MON, pick=n - 1)
+    assert [r["label"] for r in built(db)[1]["rows"]] == ["Example News (#2)"]
+    assert [row[0] for row in built(db)[2]["rows"]] == ["Example News (#1)"]
 
 
 def test_sources_with_nothing_in_an_edition_are_not_an_error(db):

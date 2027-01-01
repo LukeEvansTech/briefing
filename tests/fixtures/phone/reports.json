@@ -9,13 +9,13 @@
       "items": [
         {
           "label": "Editions mailed",
-          "value": "2",
-          "note": "of 3 built"
+          "value": "3",
+          "note": "of 4 built"
         },
         {
           "label": "A typical edition",
           "value": "37 stories",
-          "note": "from 45 items, with 5 picks"
+          "note": "from 44 items, with 5 picks"
         },
         {
           "label": "Items read",
@@ -42,7 +42,7 @@
     {
       "kind": "bars",
       "title": "Sources that earn their place",
-      "note": "The share of each source's items in editions that became picks, highest first. Covers the 4 of 6 sources turned on with 20 or more such items. A story several sources carried is a pick for one of them only.",
+      "note": "The share of each source's items in editions that became picks, highest first. Covers the 4 of 6 sources turned on with 20 or more such items. In one edition, a story several sources carried is a pick for one of them only.",
       "empty": "No source has 20 items in editions and a pick yet.",
       "rows": [
         {

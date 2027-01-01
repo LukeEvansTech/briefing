@@ -46,9 +46,12 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
     ).fetchone()
     if not n["items"]:
         return fk.stats("So far", [], empty=NOTHING)
-    days = con.execute(
-        f"SELECT mail_state, counts FROM days d WHERE {HAS_ITEMS}"  # nosec B608
+    days = con.execute(  # as edition.built: a mailed day is an edition though its items are gone
+        "SELECT mail_state, mailed_at, built_at, counts FROM days d"
+        f" WHERE d.mail_state = 'sent' OR {HAS_ITEMS}"  # nosec B608
     ).fetchall()
+    # a resend that failed leaves the first delivery's time, and a rebuild is later than it
+    mailed = sum(r["mail_state"] == "sent" or (r["mailed_at"] or "") >= r["built_at"] for r in days)
     sources = con.execute(
         "SELECT COUNT(*) n, COALESCE(SUM(EXISTS"
         " (SELECT 1 FROM items i WHERE i.source_id = s.id AND i.pick)), 0) picked FROM sources s"
@@ -73,11 +76,7 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
     return fk.stats(
         "So far",
         [
-            (
-                "Editions mailed",
-                sum(r["mail_state"] == "sent" for r in days),
-                f"of {len(days):,} built",
-            ),
+            ("Editions mailed", mailed, f"of {len(days):,} built"),
             typical,
             ("Items read", n["items"], f"{share(n['placed'], n['items'])} reached an edition"),
             of("Sources with a pick", sources["picked"], sources["n"], "no sources"),
@@ -94,7 +93,10 @@ def judged(con: sqlite3.Connection) -> tuple[list[sqlite3.Row], list[sqlite3.Row
     """The sources with enough items in editions to judge, as the highest and the lowest by the
     share of those items that became picks, and the sentence saying what they cover."""
     rows = con.execute(
-        "SELECT s.title, COUNT(*) n, COALESCE(SUM(i.pick), 0) picks FROM items i"
+        # feeds that share a title keep their number, as in an alert (fetch.plain_names)
+        "SELECT CASE WHEN (SELECT COUNT(*) FROM sources o WHERE o.title = s.title) > 1"
+        " THEN s.title || ' (#' || s.id || ')' ELSE s.title END title,"
+        " COUNT(*) n, COALESCE(SUM(i.pick), 0) picks FROM items i"
         " JOIN sources s ON s.id = i.source_id WHERE i.day IS NOT NULL AND s.enabled = 1"
         " GROUP BY s.id HAVING COUNT(*) >= ?",
         (ENOUGH,),
@@ -122,7 +124,7 @@ def earning(top: list[sqlite3.Row], covers: str) -> dict[str, Any]:
         ],
         of=100,
         note="The share of each source's items in editions that became picks, highest first."
-        f" {covers} A story several sources carried is a pick for one of them only.",
+        f" {covers} In one edition, a story several sources carried is a pick for one of them only.",
         empty=f"No source has {ENOUGH} items in editions and a pick yet.",
     )
 
