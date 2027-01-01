@@ -92,10 +92,11 @@ def seed(db):
         ("2026-03-05", "", {"items": 900}),  # never mailed and with no items: no edition
     ):
         db.run(
-            "INSERT INTO days (day, built_at, mail_state, counts) VALUES (?, ?, ?, ?)",
+            "INSERT INTO days (day, built_at, mail_state, mailed_at, counts) VALUES (?, ?, ?, ?, ?)",
             day,
             f"{day} 06:15:00",
             state,
+            f"{day} 06:20:00" if state else None,
             json.dumps(counts),
         )
 
@@ -249,7 +250,7 @@ def test_an_empty_database_says_so_in_every_section(made):
         assert one["empty"] != "Nothing to show yet." and one["empty"] in page.text
 
 
-def test_an_edition_is_mailed_when_its_own_build_was_delivered(db):
+def test_an_edition_stays_mailed_after_a_resend_failed(db):
     items(db, data.source(db), 1, day=MON)
     db.run(  # delivered, then a resend by hand failed: it was still mailed
         "INSERT INTO days (day, built_at, mailed_at, mail_state) VALUES (?, ?, ?, ?)",
@@ -259,8 +260,12 @@ def test_an_edition_is_mailed_when_its_own_build_was_delivered(db):
         "failed: the relay refused it",
     )
     assert built(db)[0]["items"][0]["value"] == "1"
-    db.run("UPDATE days SET built_at = ?, mail_state = ''", f"{MON} 09:00:00")  # built again since
-    assert built(db)[0]["items"][0]["value"] == "0"
+    db.run("DELETE FROM sources")  # and it is still an edition with its last item gone
+    assert built(db)[0]["items"][0] == {
+        "label": "Editions mailed",
+        "value": "1",
+        "note": "of 1 built",
+    }
 
 
 def test_mailed_editions_are_still_told_when_every_source_is_gone(db):

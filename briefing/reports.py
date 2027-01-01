@@ -44,14 +44,15 @@ def glance(con: sqlite3.Connection) -> dict[str, Any]:
         " COALESCE(SUM(pick), 0) picks, COALESCE(SUM(pick AND vote IS NOT NULL), 0) judged,"
         " COUNT(vote) votes, COALESCE(SUM(vote IS 'good'), 0) good FROM items"
     ).fetchone()
-    days = con.execute(  # as edition.built: a mailed day is an edition though its items are gone
-        "SELECT mail_state, mailed_at, built_at, counts FROM days d"
-        f" WHERE d.mail_state = 'sent' OR {HAS_ITEMS}"  # nosec B608
+    # ``mailed_at`` is when this build was delivered: a resend that failed later leaves it, and a
+    # rebuild clears it. A delivered day is an edition though its sources, and items, are gone.
+    days = con.execute(
+        "SELECT mailed_at, counts FROM days d"
+        f" WHERE d.mailed_at IS NOT NULL OR {HAS_ITEMS}"  # nosec B608
     ).fetchall()
     if not n["items"] and not days:  # with every source removed, the mailed editions are still told
         return fk.stats("So far", [], empty=NOTHING)
-    # a resend that failed leaves the first delivery's time, and a rebuild is later than it
-    mailed = sum(r["mail_state"] == "sent" or (r["mailed_at"] or "") > r["built_at"] for r in days)
+    mailed = sum(r["mailed_at"] is not None for r in days)
     sources = con.execute(
         "SELECT COUNT(*) n, COALESCE(SUM(EXISTS"
         " (SELECT 1 FROM items i WHERE i.source_id = s.id AND i.pick)), 0) picked FROM sources s"
