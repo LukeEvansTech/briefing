@@ -41,8 +41,14 @@ file holds what the code does not say.
 - **A story alert is rare on purpose** (`alerts.py`). The sort model's `urgent` tag chooses the
   story; the code only holds back: 1 in 24 hours (`BRIEFING_STORY_ALERTS`), none for a kit entry or a
   story that an alert or an edition told of in 7 days, none at night, none without a date. One
-  exception to the 7 days, once per story: an edition carried it and a later report with the same
-  story key is the first tagged `exploited` (`alerts.AGAIN`). The day's limit still holds. The edition's mail is where the rest are
+  exception to the 7 days, once per story: a later report is the first tagged `exploited` of a
+  story an edition or alert told (`alerts._again`). The day's limit still holds. The model often
+  gives two reports of one event different keys, so reports are one story when they share the key,
+  or the kit entry and a CVE number in the title or text, also through a third report, 30 days
+  back. An item with more than 3 numbers is a round-up: its numbers link nothing. With different
+  keys and no shared number the follow-up is missed. An `exploited` report told in the 7 days that
+  cannot be shown to be about another flaw (it has no usable number) still holds the product back.
+  The edition's mail is where the rest are
   read, tagged "Would have alerted"; one that was sent is
   tagged "Alerted" there (only under Affects your kit, where the tags are). Loosen a limit only
   after replaying it over the stored tags: 41 tags in 13 days came to 6 alerts.

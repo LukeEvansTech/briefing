@@ -54,8 +54,9 @@ For every item return:
   Otherwise null
 - urgent: true only when the item names a kit entry AND the item itself states that the flaw
   is exploited in the wild or that the vendor rates it critical; otherwise false
-- exploited: true only when urgent is true AND the item itself states that the flaw is being
-  exploited in the wild; false when it is only rated critical, or could be exploited
+- exploited: true only when urgent is true AND the item itself states that attackers are using
+  a flaw in that kit entry; false for stolen credentials or secrets, a breach elsewhere, malware
+  or a fake package, and a flaw that is only rated critical or has only public exploit code
 
 Reply with one JSON object and nothing else:
 {{"items": [{{"id": 1, "section": "security", "story": "...", "kit": null, "customer": null, "urgent": false, "exploited": false}}]}}

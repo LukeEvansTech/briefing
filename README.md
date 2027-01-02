@@ -33,8 +33,11 @@ items up and down.
   exploited or is rated critical goes out as an alert, to the phone app and any
   `APPRISE_URLS`. At most `BRIEFING_STORY_ALERTS` in 24 hours, only from 07:00 to 22:00, and none
   about a kit entry that an alert or an edition's urgent story named in the last 7 days. A story
-  an edition already carried can alert once more: when a later report of it is the first to say the
-  flaw is being exploited.
+  that an edition or an alert already told can alert once more: when a later report is the first to
+  say that attackers are using the flaw. The two reports are matched by the model's story key, or by
+  a CVE number they share about the same kit entry. An item that names more than 3 CVE numbers is a
+  round-up, and its numbers match nothing. Two reports with different keys and no CVE number in
+  common are not matched, so such a follow-up can be missed and is then in the next edition only.
 - **Article pages**: a story opens here, with a summary (the main points, why it matters, what to
   know), a button to the original, and the article's own text and pictures. The edition keeps a
   copy of every story it shows; any other story's is made when it is first opened. Opening stories

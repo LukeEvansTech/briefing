@@ -153,7 +153,9 @@ def test_prompt_narrows_customer_and_urgent(db):
     prompt = " ".join(model.prompts[0].split())
     assert "Never for an individual routine CVE" in prompt
     assert "the item itself states that the flaw is exploited in the wild" in prompt
-    assert "false when it is only rated critical" in prompt
+    assert "states that attackers are using a flaw in that kit entry" in prompt
+    for no in ("stolen credentials", "a breach elsewhere", "a fake package", "public exploit code"):
+        assert no in prompt.partition("- exploited:")[2]
 
 
 def test_exploited_is_stored(db):
