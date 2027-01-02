@@ -133,7 +133,8 @@ def test_long_mail_keeps_every_story_and_links_to_the_saved_edition(made, settin
     html = sent[0]
     assert len(html.encode()) < 102_000
     assert "1 item in this email" in html
-    assert f'href="https://{HOST}/editions/1"' in html
+    edition_link = f'href="https://{HOST}/open?to=%2Feditions%2F1&amp;phone=editions%2F1"'
+    assert html.count(edition_link) == 2  # the button and "Read the full edition"
     assert html.count("Open in Briefing") == 1
     assert db.one("SELECT url FROM items")["url"] in html
     _build(db, s, again=True)

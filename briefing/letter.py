@@ -366,7 +366,7 @@ def render(
     html = mail.render(
         ENV.get_template("mail.html"),
         count=len(shown),
-        edition=s.common.link(here) if saved is not None else "",
+        edition=ctx["open_link"] if saved is not None else "",
         **ctx,
     )
     lines = [subject, f"Open in Briefing: {ctx['open_link']}", ""]
