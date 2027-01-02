@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from briefing import sort
 from briefing.db import save_text
 
@@ -21,6 +22,7 @@ def test_good_answer():
                 "kit": "widgetd 4",
                 "customer": None,
                 "urgent": True,
+                "exploited": True,
             }
         ]
     }
@@ -31,6 +33,7 @@ def test_good_answer():
         "kit": "Widgetd 4",
         "customer": None,
         "urgent": 1,
+        "exploited": 1,
     }
 
 
@@ -60,9 +63,18 @@ def test_hostile_answer_is_reduced_to_checked_values():
     }
     got = sort.validate(answer, {1, 2}, KIT, CUSTOMER)
     assert set(got) == {1, 2}
-    assert got[1] == {"section": "other", "story": None, "kit": None, "customer": None, "urgent": 0}
+    nothing = {"story": None, "kit": None, "customer": None, "urgent": 0, "exploited": 0}
+    assert got[1] == {"section": "other"} | nothing
     assert got[2]["story"] is None and got[2]["urgent"] == 0  # urgent needs a kit entry
-    assert set(got[1]) == {"section", "story", "kit", "customer", "urgent"}
+
+
+@pytest.mark.parametrize(
+    "urgent, said, kept", [(True, "yes", 0), (False, True, 0), (True, None, 0)]
+)
+def test_exploited_is_a_plain_true_on_an_urgent_item(urgent, said, kept):
+    row = {"id": 1, "section": "security", "kit": "Widgetd 4", "urgent": urgent, "exploited": said}
+    got = sort.validate({"items": [row]}, {1}, KIT, CUSTOMER)
+    assert got[1]["exploited"] == kept
 
 
 def test_wrong_shapes_give_nothing():
@@ -141,6 +153,17 @@ def test_prompt_narrows_customer_and_urgent(db):
     prompt = " ".join(model.prompts[0].split())
     assert "Never for an individual routine CVE" in prompt
     assert "the item itself states that the flaw is exploited in the wild" in prompt
+    assert "states that attackers are using a flaw in that kit entry" in prompt
+    for no in ("stolen credentials", "a breach elsewhere", "a fake package", "public exploit code"):
+        assert no in prompt.partition("- exploited:")[2]
+
+
+def test_exploited_is_stored(db):
+    data.items(db, data.source(db), data.entries(1))
+    assert save_text(db, "kit", KIT[0], 1)
+    row = {"id": 1, "section": "security", "kit": KIT[0], "urgent": True, "exploited": True}
+    sort.run(db, data.Model(json.dumps({"items": [row]})))
+    assert db.one("SELECT exploited FROM items")["exploited"] == 1
 
 
 def test_limit_takes_the_newest_first(db):

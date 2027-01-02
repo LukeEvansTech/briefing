@@ -16,8 +16,8 @@ items up and down.
   to the newest 10,000 by date, then undated entries if room remains. Ties keep feed order.
   The Sources page notes when either the parser or storage leaves entries out at a cap.
   Then the sort model, newest first and at most `BRIEFING_SORT_MAX` items a run, gives each new
-  item a section, a story key, the kit entry or customer technology it concerns and whether it
-  is urgent.
+  item a section, a story key, the kit entry or customer technology it concerns, whether it
+  is urgent and whether its flaw is being exploited.
 - **Edition** (daily): takes every sorted item of the last 36 hours not yet in an edition,
   folds reports of one story together, ranks them against the owner's profile and past votes
   with the write model (at most 240 stories, those from the best-scored sources first, 50 a
@@ -32,7 +32,12 @@ items up and down.
 - **Story alerts**: after a fetch, a story about something on the kit list whose flaw is being
   exploited or is rated critical goes out as an alert, to the phone app and any
   `APPRISE_URLS`. At most `BRIEFING_STORY_ALERTS` in 24 hours, only from 07:00 to 22:00, and none
-  about a kit entry that an alert or an edition's urgent story named in the last 7 days.
+  about a kit entry that an alert or an edition's urgent story named in the last 7 days. A story
+  that an edition or an alert already told can alert once more: when a later report is the first to
+  say that attackers are using the flaw. The two reports are matched by the model's story key, or by
+  a CVE number they share about the same kit entry. An item that names more than 3 CVE numbers is a
+  round-up, and its numbers match nothing. Two reports with different keys and no CVE number in
+  common are not matched, so such a follow-up can be missed and is then in the next edition only.
 - **Article pages**: a story opens here, with a summary (the main points, why it matters, what to
   know), a button to the original, and the article's own text and pictures. The edition keeps a
   copy of every story it shows; any other story's is made when it is first opened. Opening stories

@@ -188,4 +188,5 @@ class Fake:
             "kit": kit,
             "customer": customer,
             "urgent": bool(kit and "exploit" in words),
+            "exploited": bool(kit and "exploited" in words),
         }

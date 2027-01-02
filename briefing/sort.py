@@ -1,9 +1,9 @@
 """Sorting new items with the sort model: a section, a story key, the kit entry or customer
-technology it concerns, and whether it is urgent.
+technology it concerns, whether it is urgent, and whether its flaw is being exploited.
 
 The answer is someone else's text run through a model, so only these are taken from it: a
 section slug from the fixed list, a short lower-case story key, a kit entry or customer
-technology copied exactly from the owner's own lists, and a boolean. Anything else is dropped.
+technology copied exactly from the owner's own lists, and two booleans. Anything else is dropped.
 An item the answer leaves out stays unsorted and is asked about again on the next fetch.
 """
 
@@ -54,9 +54,12 @@ For every item return:
   Otherwise null
 - urgent: true only when the item names a kit entry AND the item itself states that the flaw
   is exploited in the wild or that the vendor rates it critical; otherwise false
+- exploited: true only when urgent is true AND the item itself states that attackers are using
+  a flaw in that kit entry; false for stolen credentials or secrets, a breach elsewhere, malware
+  or a fake package, and a flaw that is only rated critical or has only public exploit code
 
 Reply with one JSON object and nothing else:
-{{"items": [{{"id": 1, "section": "security", "story": "...", "kit": null, "customer": null, "urgent": false}}]}}
+{{"items": [{{"id": 1, "section": "security", "story": "...", "kit": null, "customer": null, "urgent": false, "exploited": false}}]}}
 
 {data}"""
 
@@ -106,12 +109,14 @@ def validate(answer: Any, ids: set[int], kit: list[str], customer: list[str]) ->
         # a version number's dots ("openwrt 25.12.7 flaw") must not cost the item its key
         story = story.strip().lower().replace(".", " ") if isinstance(story, str) else ""
         found_kit = _pick(row.get("kit"), kit)
+        urgent = row.get("urgent") is True and found_kit is not None
         out[item_id] = {
             "section": section if section in SLUGS else "other",
             "story": story if STORY.fullmatch(story) and "http" not in story else None,
             "kit": found_kit,
             "customer": _pick(row.get("customer"), customer),
-            "urgent": int(row.get("urgent") is True and found_kit is not None),
+            "urgent": int(urgent),
+            "exploited": int(urgent and row.get("exploited") is True),
         }
     return out
 
@@ -186,13 +191,14 @@ def run(db: DB, model: Any, limit: int = 600, window: Window = None) -> tuple[in
             for item_id, v in verdicts.items():
                 c.execute(
                     "UPDATE items SET section = ?, story = ?, kit = ?, customer = ?, urgent = ?,"
-                    " sorted_at = ? WHERE id = ? AND sorted_at IS NULL",
+                    " exploited = ?, sorted_at = ? WHERE id = ? AND sorted_at IS NULL",
                     (
                         v["section"],
                         v["story"],
                         v["kit"],
                         v["customer"],
                         v["urgent"],
+                        v["exploited"],
                         stamp,
                         item_id,
                     ),
