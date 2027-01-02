@@ -157,7 +157,7 @@ def _next(db: DB, now: dt.datetime, today: dt.date, most: int) -> Any:
                     now.strftime(runs.FORMAT),
                     row["kit"],
                     row["story"],
-                    row["exploited"] or 0,
+                    row["exploited"],  # NULL from before it was asked: counts as exploited
                     " ".join(sorted(numbers(row["title"], row["text"]))),
                 ),
             )

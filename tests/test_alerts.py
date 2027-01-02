@@ -213,6 +213,15 @@ def test_an_alert_alone_is_enough_to_link_to(on, told):
     assert alerts.run(db, s, NOON + HOUR) == 1 and len(told.sent) == 2
 
 
+def test_an_alert_of_an_item_from_before_the_update_counts_as_exploited(on, told):
+    s, db = on(BRIEFING_STORY_ALERTS="5")
+    tag(db, 0, exploited=None, **FLAW)
+    assert alerts.run(db, s, NOON) == 1
+    assert db.one("SELECT exploited FROM story_alerts")["exploited"] is None
+    tag(db, 1, at=NOON + HOUR, exploited=1, **USED)  # before an edition carried the first
+    assert alerts.run(db, s, NOON + HOUR) == 0 and len(told.sent) == 1
+
+
 @pytest.mark.parametrize(
     "third",
     [
